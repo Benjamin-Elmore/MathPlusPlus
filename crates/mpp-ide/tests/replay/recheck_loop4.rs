@@ -38,3 +38,38 @@ fn ctrl_end_lands_in_the_trailing_empty_bullet() {
     let s = Seen::of(&h);
     assert_eq!(s.text, "Words.\n\n- a\n- Done.");
 }
+
+fn typed_line(line: &'static str) -> H {
+    let mut h = super::runner::fresh();
+    t(&mut h, line);
+    k(&mut h, Key::Enter);
+    pause(&mut h);
+    h
+}
+
+/// L4-2: a `_(` or `^(` group takes the whole balanced bracket as the script
+/// (the brackets are dropped), and the sum answers.
+#[test]
+fn round_bracket_scripts_take_the_whole_group() {
+    for (line, want) in [
+        ("a_(n+1) =", "$$ a_{n+1} = $$"),
+        ("x^(2n) =", "$$ x^{2n} = $$"),
+        ("x_(12) =", "$$ x_{12} = $$"),
+    ] {
+        let h = typed_line(line);
+        let text = Seen::of(&h).text;
+        assert!(text.starts_with(want), "{line}: {text:?}");
+    }
+    let h = typed_line("∑_(n=1)^10 1/n^2 =");
+    let s = Seen::of(&h);
+    assert!(
+        s.text.starts_with(r"$$ ∑_{n=1}^{10} \frac{1}{n^{2}} = $$"),
+        "{:?}",
+        s.text
+    );
+    assert!(
+        s.answers.iter().any(|a| a.contains("1968329/1270080")),
+        "the sum answers: {:?}",
+        s.answers
+    );
+}

@@ -115,11 +115,20 @@ impl Editor {
                 }
             }
             '+' | '-' | '−' | '*' | '·' | '/' | '=' | '<' | '>' | ',' | ' ' | ')' => {
-                // `)` and `/` leave a script only when it closes every bracket
-                // opened inside it (`e^(x/2)` keeps its `/` in the exponent).
-                let script = self
-                    .script_exit(caret)
-                    .filter(|_| !matches!(ch, ')' | '/') || self.box_balanced(caret));
+                // `_(n+1)`, `^(2n)`: the `)` that closes the bracket a script
+                // opened with is the end of the script (L4-2).
+                if ch == ')' {
+                    // `e^(x/2)`: the `)` first ends the fraction made by `/`.
+                    if let Some((id, to)) = self.linear_exit(caret) {
+                        self.leave_to(id, to);
+                    }
+                    if self.close_script_group(self.caret) {
+                        return false;
+                    }
+                }
+                // A script leaves only when it closes every bracket opened
+                // inside it (`a_(n+1)` keeps its `+`, `e^(x/2)` its `/`).
+                let script = self.script_exit(caret).filter(|_| self.box_balanced(caret));
                 if let Some((id, to)) = script {
                     self.leave_to(id, to);
                 }
@@ -137,6 +146,33 @@ impl Editor {
             }
             _ => true,
         }
+    }
+
+    /// `)` typed at the end of an exponent or subscript that began with `(`
+    /// and has closed everything else: the brackets were the code way of
+    /// grouping the script (`x^(2n)` is x^{2n}), so the opening one goes, the
+    /// `)` is not written and the script ends. True when that happened.
+    fn close_script_group(&mut self, caret: usize) -> bool {
+        let Some((id, i)) = self.box_here(caret) else {
+            return false;
+        };
+        let Some(s) = self.session(id) else {
+            return false;
+        };
+        let b = &s.boxes[i];
+        let script = s.template == SUP || s.template == SUB;
+        if !script || s.braced || caret != b.range.end || b.range.len() < 2 {
+            return false;
+        }
+        let (start, end) = (b.range.start, s.range.end);
+        let inner = &self.text[start..caret];
+        if !inner.starts_with('(') || !balanced(&inner[1..]) {
+            return false;
+        }
+        self.convert(start..start + 1, "");
+        let to = end - 1;
+        self.leave_to(Some(id), to);
+        true
     }
 
     /// A slip such as `x^^2`: nothing is typed and a hint says why.

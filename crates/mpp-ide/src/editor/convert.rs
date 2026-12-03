@@ -731,11 +731,31 @@ mod tests {
         for src in ["1/n^2", "1/n**2"] {
             assert_eq!(typed_in_maths(src), r"\frac{1}{n^{2}}", "{src}");
         }
-        // A bracket opened in the exponent keeps the `/` inside it.
+        // A bracket opened in the exponent keeps the `/` inside it, and is
+        // dropped as the grouping it was (L4-2).
         assert_eq!(
             typed_in_maths("e^(x/2)").replace(' ', ""),
-            r"e^{(\frac{x}{2})}"
+            r"e^{\frac{x}{2}}"
         );
+    }
+
+    /// L4-2: a `_(` or `^(` group in code style takes the whole balanced
+    /// bracket as the script, and the brackets are dropped.
+    #[test]
+    fn round_bracket_scripts_take_the_whole_group() {
+        for (src, want) in [
+            ("a_(n+1)", "a_{n+1}"),
+            ("a_(n+1) = 2", "a_{n+1} = 2"),
+            ("x^(2n)", "x^{2n}"),
+            ("x^(2n)+1", "x^{2n}+1"),
+            ("x^(n+1)", "x^{n+1}"),
+            ("x_(12)", "x_{12}"),
+            ("x_((n+1)*2)+1", "x_{(n+1)·2}+1"),
+            ("∑_(n=1)^10 1/n^2", r"∑_{n=1}^{10} \frac{1}{n^{2}}"),
+            ("sum_(n=1)^10 1/n^2", r"∑_{n=1}^{10} \frac{1}{n^{2}}"),
+        ] {
+            assert_eq!(typed_in_maths(src).replace("  ", " "), want, "{src}");
+        }
     }
 
     /// E-N4: units after a number stay units, not a fraction of letters.
