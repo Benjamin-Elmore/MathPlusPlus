@@ -63,6 +63,8 @@ pub struct IdeApp {
     pub proof: crate::proof::ProofUi,
     /// What the window showed at the end of the last frame (see `screen_state`).
     last_screen: Option<u64>,
+    /// Live regions, F6 regions and the focus ring (see [`crate::access::live`]).
+    pub access: crate::access::live::AccessState,
 }
 
 impl Default for IdeApp {
@@ -97,6 +99,7 @@ impl IdeApp {
             export: Default::default(),
             proof: Default::default(),
             last_screen: None,
+            access: Default::default(),
         }
     }
 
@@ -398,7 +401,7 @@ impl IdeApp {
             self.size = BODY_SIZE;
         }
         if ctx.input_mut(|i| i.consume_shortcut(&PROBLEMS)) {
-            self.toggle_problems();
+            self.problems_shortcut(ctx);
         }
         if (zdelta - 1.0).abs() > 0.001 {
             self.size = (self.size * zdelta).clamp(MIN_SIZE, MAX_SIZE);
@@ -562,6 +565,7 @@ impl IdeApp {
     pub fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.name_untitled();
+        self.access_keys(&ctx);
         self.shortcuts(&ctx);
         self.system_theme = ctx.system_theme();
         self.mode = self.theme_choice.resolve(self.system_theme);
@@ -588,6 +592,7 @@ impl IdeApp {
         }
         self.overlays(&ctx);
         self.proof_windows(&ctx);
+        self.access_after(&ctx);
         if self.ws.explorer.poll() {
             self.reload_changed();
         }
@@ -690,6 +695,26 @@ impl IdeApp {
         };
         let exported = crate::export::export_doc(doc, format, &options)?;
         crate::export::write_export(path, &exported)
+    }
+
+    /// Ctrl+Shift+M (R-F1): opens the Problems panel, or takes the keyboard
+    /// to it when it is open but the keyboard is elsewhere; closes it only
+    /// from inside it. Each says where the keyboard went.
+    fn problems_shortcut(&mut self, ctx: &Context) {
+        let open = self.has_pane(&crate::layout::Pane::Problems);
+        if open && self.focus_in_pane(ctx, crate::layout::Pane::Problems.name()) {
+            self.toggle_problems();
+            self.focus_editor(ctx);
+            self.say_politely("Problems closed, editor");
+            return;
+        }
+        if !open {
+            self.toggle_problems();
+        }
+        self.land_in(crate::layout::Pane::Problems);
+        let n: usize = self.project_problems().iter().map(|f| f.items.len()).sum();
+        let items = if n == 1 { "item" } else { "items" };
+        self.say_politely(&format!("Problems panel, {n} {items}"));
     }
 
     /// Shows or hides the Problems tile (Ctrl+Shift+M).

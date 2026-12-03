@@ -33,6 +33,14 @@ pub enum Verdict {
     /// Two closed expressions agree to this many significant digits in high-precision
     /// arithmetic, but no proof was found (shown with ≈, never ✓).
     Agrees { digits: usize },
+    /// A check against a written number (`R = 35.3`): the value rounds to it, within
+    /// half a unit of its last written digit (35.31194307 rounds to 35.3). Also the
+    /// pass of an approximate check (`R ≈ 35.3`).
+    Rounds { value: String, written: String },
+    /// The two sides can never be equal, for the reason given in words: `R` in
+    /// metres checked against a number with no unit (`R is in metres; 35.3 has no
+    /// unit`).
+    Mismatch(String),
     /// Neither a proof nor a numeric check was possible.
     Unknown(String),
 }
@@ -41,8 +49,11 @@ impl Verdict {
     /// `Some(true)` for ✓, `Some(false)` for ✗, `None` when undecided.
     pub fn passed(&self) -> Option<bool> {
         match self {
-            Verdict::Proved | Verdict::Holds { .. } | Verdict::Agrees { .. } => Some(true),
-            Verdict::Fails { .. } => Some(false),
+            Verdict::Proved
+            | Verdict::Holds { .. }
+            | Verdict::Agrees { .. }
+            | Verdict::Rounds { .. } => Some(true),
+            Verdict::Fails { .. } | Verdict::Mismatch(_) => Some(false),
             Verdict::Unknown(_) => None,
         }
     }
@@ -78,9 +89,85 @@ impl Verdict {
             Verdict::Agrees { digits } => {
                 format!("≈ (checked numerically to {digits} digits, not proved)")
             }
+            // How close counts, in the numbers of the line (T-N5): `35` is ±0.5,
+            // `35.3 m` ±0.05 m.
+            Verdict::Rounds { value, written } => match written_tolerance(written) {
+                Some((half, prec, unit)) => {
+                    let unit = if unit.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {unit}")
+                    };
+                    format!("✓ ({value} rounds to {written}: within ±{half:.prec$}{unit})")
+                }
+                None => format!("✓ ({value} rounds to {written})"),
+            },
+            Verdict::Mismatch(why) => format!("✗ because {why}"),
             Verdict::Unknown(why) => format!("? ({why})"),
         }
     }
+}
+
+/// A number as written on the right of a check (`35.3`, `-2.50`, `40`): its value and
+/// how many digits follow the decimal point.
+pub fn written_number(text: &str) -> Option<(f64, usize)> {
+    let t = text.trim();
+    let body = t
+        .strip_prefix('-')
+        .or_else(|| t.strip_prefix('−'))
+        .unwrap_or(t);
+    let (whole, frac) = body.split_once('.').unwrap_or((body, ""));
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(frac) {
+        return None;
+    }
+    let value: f64 = format!("{whole}.{}", if frac.is_empty() { "0" } else { frac })
+        .parse()
+        .ok()?;
+    let neg = body.len() != t.len();
+    Some((if neg { -value } else { value }, frac.len()))
+}
+
+/// How close a value must be to pass a check against `written` (a number, with or
+/// without a unit after it): half a unit of its last written digit, and the digits
+/// to show that with. A whole number, with or without a unit, is ±0.5 (an `=`
+/// check against one must be exact; this is the `≈` reading).
+pub fn written_tolerance(written: &str) -> Option<(f64, usize, &str)> {
+    let t = written.trim();
+    let (num, unit) = t.split_once(' ').unwrap_or((t, ""));
+    let (value, places) = written_number(num)?;
+    let unit = unit.trim();
+    if !unit.is_empty() && places == 0 {
+        let half = unit_tolerance(value, 0);
+        return Some((half, usize::from(half < 1.0), unit));
+    }
+    let half = 0.5 * 10f64.powi(-i32::try_from(places).unwrap_or(0));
+    Some((half, places + 1, unit))
+}
+
+/// Half a unit of the last written digit of a number written with a unit:
+/// `35.3` ±0.05, `35` ±0.5. Zeros at the end of a whole number are not read as
+/// loose: `R = 40 m` must not pass for 35.3 m (T-E1); `≈` is the loose check.
+pub fn unit_tolerance(_written: f64, places: usize) -> f64 {
+    0.5 * 10f64.powi(-i32::try_from(places).unwrap_or(0))
+}
+
+/// True when `value` rounds to the number written with `places` digits after the
+/// point: it is within half a unit of the last written digit.
+pub fn rounds_to(value: f64, written: f64, places: usize) -> bool {
+    let half = 0.5 * 10f64.powi(-(places as i32));
+    value.is_finite() && (value - written).abs() <= half * (1.0 + 1e-9) + 1e-12
+}
+
+/// True when two values agree to 3 significant figures (an approximate check against
+/// an expression, not a written number).
+pub fn agrees_roughly(a: f64, b: f64) -> bool {
+    let top = a.abs().max(b.abs());
+    if top == 0.0 {
+        return true;
+    }
+    let unit = 10f64.powf(top.log10().floor() - 2.0);
+    (a - b).abs() <= 0.5 * unit * (1.0 + 1e-9)
 }
 
 /// A small deterministic generator, so checks give the same answer every run.
@@ -387,6 +474,7 @@ fn check_entries(lhs: &Expr, rhs: &Expr, a: &[Expr], b: &[Expr]) -> Verdict {
                 fewest = Some(fewest.map_or(points, |p: usize| p.min(points)));
             }
             Verdict::Agrees { digits } => return Verdict::Agrees { digits },
+            v @ Verdict::Rounds { .. } => return v,
             Verdict::Fails { at, lhs, rhs } => {
                 return Verdict::Fails {
                     at,
@@ -394,6 +482,7 @@ fn check_entries(lhs: &Expr, rhs: &Expr, a: &[Expr], b: &[Expr]) -> Verdict {
                     rhs,
                 }
             }
+            Verdict::Mismatch(why) => return Verdict::Mismatch(format!("entry {}: {why}", k + 1)),
             Verdict::Unknown(why) => return Verdict::Unknown(format!("entry {}: {why}", k + 1)),
         }
     }

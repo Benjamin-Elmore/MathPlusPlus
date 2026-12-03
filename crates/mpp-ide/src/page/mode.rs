@@ -163,7 +163,60 @@ pub fn auto_detect(ui: &egui::Ui, doc: &mut crate::doc::Doc, was: LineMark) -> b
                 if !modifiers.shift && !modifiers.command)
         })
     });
-    let done = doc.editor.maths_after_frame(&mut doc.maths, was, enter);
+    // An empty bullet Enter left at the end of the file goes once it is left.
+    let dropped = !enter && doc.editor.drop_empty_item(was.line_start);
+    let done = dropped || doc.editor.maths_after_frame(&mut doc.maths, was, enter);
+    if done {
+        doc.touched();
+    }
+    done
+}
+
+/// How long the caret rests on a line ending in `=` before the line counts as
+/// finished (Design rule 6: answers within about a second of the last key).
+pub const REST: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Where the caret rests, for [`rest_detect`]: the text's revision and the
+/// caret's offset when they last changed, and since when.
+#[derive(Debug, Clone, Copy)]
+pub struct Rest {
+    pub revision: u64,
+    pub caret: usize,
+    pub since: std::time::Instant,
+    /// The caret's line asks for its answer and is waiting for the rest to end.
+    pub pending: bool,
+}
+
+/// After a frame: a prose line ending in `=` (or `= ?`) that would auto-detect
+/// as maths counts as finished once the caret has rested on it for [`REST`]
+/// (no Enter needed): it becomes maths and is worked out. Until then the app
+/// asks for a frame when the rest ends. True when the line became maths.
+pub fn rest_detect(ui: &egui::Ui, doc: &mut crate::doc::Doc) -> bool {
+    let now = std::time::Instant::now();
+    let (revision, caret) = (doc.editor.revision(), doc.editor.caret());
+    let rest = match doc.rest {
+        Some(r) if r.revision == revision && r.caret == caret => r,
+        _ => Rest {
+            revision,
+            caret,
+            since: now,
+            pending: false,
+        },
+    };
+    let asks = doc.editor.rest_candidate(&doc.maths);
+    let waited = now.duration_since(rest.since);
+    doc.rest = Some(Rest {
+        pending: asks && waited < REST,
+        ..rest
+    });
+    if !asks {
+        return false;
+    }
+    if waited < REST {
+        ui.ctx().request_repaint_after(REST - waited);
+        return false;
+    }
+    let done = doc.editor.maths_after_rest(&mut doc.maths);
     if done {
         doc.touched();
     }
@@ -197,6 +250,58 @@ pub fn paint_empty_hint(
         EMPTY_HINT,
         at,
         size * 0.9,
+        FontId::TextItalic,
+        c32(theme.placeholder_label),
+    );
+}
+
+/// The cue drawn after a prose line that will become maths when the caret
+/// leaves it (P10).
+pub const MATHS_CUE: &str = "maths?";
+
+/// True while the caret's prose line reads as maths, so it will become a maths
+/// line once the caret leaves it (auto-detect, U12): the page shows a faint
+/// [`MATHS_CUE`] after it, so the change is no surprise (P10).
+pub fn maths_cue(doc: &crate::doc::Doc) -> bool {
+    use crate::editor::mathline::{
+        defined_names, line_bounds, line_kind, reads_as_maths, LineKind,
+    };
+    let text = doc.editor.text();
+    let caret = doc.editor.caret();
+    if doc.maths.auto_off || line_kind(text, caret) != LineKind::Prose {
+        return false;
+    }
+    let (ls, le) = line_bounds(text, caret);
+    let line = text[ls..le].trim();
+    !doc.maths.is_kept(line, ls) && reads_as_maths(line, &defined_names(text))
+}
+
+/// Paints [`MATHS_CUE`] after the caret's line while [`maths_cue`] holds.
+pub fn paint_maths_cue(
+    painter: &Painter,
+    doc: &crate::doc::Doc,
+    page: &Page,
+    origin: Pos2,
+    theme: &mpp_render::Theme,
+    size: f32,
+) {
+    if !maths_cue(doc) {
+        return;
+    }
+    let text = doc.editor.text();
+    let end = crate::editor::mathline::line_bounds(text, doc.editor.caret()).1;
+    let Some(s) = page.caret_stop(end) else {
+        return;
+    };
+    let at = Pos2::new(
+        origin.x + s.x + size * 0.8,
+        origin.y + s.bottom - size * 0.3,
+    );
+    crate::paint::paint_text(
+        painter,
+        MATHS_CUE,
+        at,
+        size * 0.75,
         FontId::TextItalic,
         c32(theme.placeholder_label),
     );

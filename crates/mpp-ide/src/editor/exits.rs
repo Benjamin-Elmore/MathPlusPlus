@@ -4,16 +4,59 @@
 //!   ([`Editor::tab`]); an exponent or subscript is passed through.
 //! - Right at the end of a box goes to the next box or out; Left at its start
 //!   goes the other way ([`Editor::arrow_out`]).
-//! - `+ − = < > ,` or Space typed at the end of an exponent or subscript leave
-//!   it (`x^2+` gives x²+); `^` at the end of a subscript starts the exponent.
+//! - `+ − * / = < > ,` or Space typed at the end of an exponent or subscript
+//!   leave it (`x^2+` gives x²+, `v^2/g` gives v²/g); `^` at the end of a
+//!   subscript starts the exponent.
 //! - A slip such as `x^^2` is refused, with a hint.
+//! - The denominator of a fraction made by a typed `/` ends the same way (and
+//!   on `)`), when it closes every bracket it opens: `1/2 + 3` is ½ + 3.
 //! - Enter in a box starts the new maths line after the structure.
 //! - Esc leaves the box, then the maths (`view.rs`, `escape`).
 
 use super::convert::{has_operand, open_of, SUB, SUP};
 use super::Editor;
 
+/// True when every bracket opened in `s` is closed in it.
+fn balanced(s: &str) -> bool {
+    let mut depth = [0i32; 3];
+    for c in s.chars() {
+        match c {
+            '(' => depth[0] += 1,
+            ')' => depth[0] -= 1,
+            '[' => depth[1] += 1,
+            ']' => depth[1] -= 1,
+            '{' => depth[2] += 1,
+            '}' => depth[2] -= 1,
+            _ => {}
+        }
+    }
+    depth == [0; 3]
+}
+
 impl Editor {
+    /// True when the box holding `caret` (if any) closes every bracket it opens.
+    fn box_balanced(&self, caret: usize) -> bool {
+        self.box_here(caret).is_none_or(|(id, i)| {
+            let r = self.session(id).expect("session").boxes[i].range.clone();
+            balanced(self.text.get(r).unwrap_or(""))
+        })
+    }
+
+    /// Where `+ − = < > , )` or Space leave the denominator of a fraction made
+    /// by a typed `/` (R4, S5): at its end, when it holds something and closes
+    /// every bracket it opens, so `1/2 + 3` is ½ + 3 and `1/(2+3)` keeps its
+    /// brackets. A `\frac{…}{…}` typed in full keeps what is typed inside.
+    pub(super) fn linear_exit(&self, caret: usize) -> Option<(Option<u64>, usize)> {
+        let (id, i) = self.box_here(caret)?;
+        let s = self.session(id)?;
+        let b = &s.boxes[i];
+        let last = i + 1 == s.boxes.len();
+        if !s.linear || !last || b.range.is_empty() || caret != b.range.end {
+            return None;
+        }
+        balanced(&self.text[b.range.clone()]).then_some((Some(id), s.range.end))
+    }
+
     /// Where `+ − = < > ,` or Space leave an exponent or subscript the caret is at
     /// the end of (just after its `}`), if it is.
     fn script_exit(&self, caret: usize) -> Option<(Option<u64>, usize)> {
@@ -71,14 +114,65 @@ impl Editor {
                     self.refuse(ch)
                 }
             }
-            '+' | '-' | '−' | '=' | '<' | '>' | ',' | ' ' => {
-                if let Some((id, to)) = self.script_exit(caret) {
+            '+' | '-' | '−' | '*' | '·' | '/' | '=' | '<' | '>' | ',' | ' ' | ')' => {
+                // `_(n+1)`, `^(2n)`: the `)` that closes the bracket a script
+                // opened with is the end of the script (L4-2).
+                if ch == ')' {
+                    // `e^(x/2)`: the `)` first ends the fraction made by `/`.
+                    if let Some((id, to)) = self.linear_exit(caret) {
+                        self.leave_to(id, to);
+                    }
+                    if self.close_script_group(self.caret) {
+                        return false;
+                    }
+                }
+                // A script leaves only when it closes every bracket opened
+                // inside it (`a_(n+1)` keeps its `+`, `e^(x/2)` its `/`).
+                let script = self.script_exit(caret).filter(|_| self.box_balanced(caret));
+                if let Some((id, to)) = script {
+                    self.leave_to(id, to);
+                }
+                // A product (`v**2*g`) or a division (`v^2/g`, E-N2) leaves an
+                // exponent, but stays in a denominator, where `*` may start a
+                // power (`1/n**2`).
+                if matches!(ch, '*' | '·' | '/') {
+                    return true;
+                }
+                // Then out of the denominator of a `/` fraction (`1/n^2,`).
+                if let Some((id, to)) = self.linear_exit(self.caret) {
                     self.leave_to(id, to);
                 }
                 true
             }
             _ => true,
         }
+    }
+
+    /// `)` typed at the end of an exponent or subscript that began with `(`
+    /// and has closed everything else: the brackets were the code way of
+    /// grouping the script (`x^(2n)` is x^{2n}), so the opening one goes, the
+    /// `)` is not written and the script ends. True when that happened.
+    fn close_script_group(&mut self, caret: usize) -> bool {
+        let Some((id, i)) = self.box_here(caret) else {
+            return false;
+        };
+        let Some(s) = self.session(id) else {
+            return false;
+        };
+        let b = &s.boxes[i];
+        let script = s.template == SUP || s.template == SUB;
+        if !script || s.braced || caret != b.range.end || b.range.len() < 2 {
+            return false;
+        }
+        let (start, end) = (b.range.start, s.range.end);
+        let inner = &self.text[start..caret];
+        if !inner.starts_with('(') || !balanced(&inner[1..]) {
+            return false;
+        }
+        self.convert(start..start + 1, "");
+        let to = end - 1;
+        self.leave_to(Some(id), to);
+        true
     }
 
     /// A slip such as `x^^2`: nothing is typed and a hint says why.
@@ -101,7 +195,7 @@ impl Editor {
         }
         let caret = self.caret;
         let Some((id, i)) = self.box_here(caret) else {
-            return false;
+            return forward && self.past_last_box(caret);
         };
         if self.left == Some((id, caret)) {
             return false;
@@ -126,20 +220,48 @@ impl Editor {
         false
     }
 
+    /// Right after the last box of a template (just past its closing brace, the
+    /// `\text{auto}` of the volume helper, where the end of the template is
+    /// drawn at the same place): out of the template. True when it left.
+    fn past_last_box(&mut self, caret: usize) -> bool {
+        let Some(s) = self.session_at(caret) else {
+            return false;
+        };
+        let (id, end) = (s.id, s.range.end);
+        let after_all = s
+            .boxes
+            .iter()
+            .all(|b| b.mirror_of.is_some() || b.range.end < caret);
+        if !after_all || caret >= end || self.left == Some((id, caret)) {
+            return false;
+        }
+        self.finalize(id);
+        let end = self.session(id).map_or(end, |s| s.range.end);
+        self.move_caret(end, false);
+        self.left = Some((id, end));
+        true
+    }
+
     /// Before Enter in maths: out of every template around the caret, so the new
-    /// line starts after the structure, not inside one of its boxes.
-    pub(super) fn leave_templates(&mut self) {
+    /// line starts after the structure, not inside one of its boxes (nor in a
+    /// last box that ends where the structure does, the `x` of `dx`). True when
+    /// the caret was in a template.
+    pub(super) fn leave_templates(&mut self) -> bool {
         let mut guard = 0;
+        let mut left = None;
         while let Some(s) = self.session_at(self.caret) {
             let (id, end) = (s.id, s.range.end);
             self.finalize(id);
             let end = self.session(id).map_or(end, |s| s.range.end);
+            left = Some((id, end));
             if end == self.caret || guard > 16 {
                 break;
             }
             self.move_caret(end, false);
             guard += 1;
         }
+        self.left = left;
+        left.is_some()
     }
 }
 

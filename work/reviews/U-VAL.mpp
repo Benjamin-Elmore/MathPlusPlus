@@ -1,0 +1,89 @@
+Title: U28 persona panel
+Author: Math++ validation run
+
+Five reviewers (Opus) each played one person trying the Math++ IDE for the first time. They worked only through the app: key-by-key replay scripts, screenshots and the accessibility tree, not the source code. Each tried to write the same one-page worksheet (projectile range: prose, three definitions, R and its value, a check that R is about 35.3, an integral, a sum, a fraction inside a sentence, a second heading and a bullet list), logged every moment of confusion, rated the learning curve and checked the Design rules in `work/IDE-QUEUE.mpp`. Blockers and Majors were fixed and re-checked by the same reviewer. Branch: `fix/ide-validation`.
+
+## Result
+
+**No open Blockers or Majors.** All five people finished the worksheet. 9 Blockers and every Major found across four fix loops are fixed and confirmed, each by the reviewer who found it or by a replay test of their exact keys. Every person's learning curve went down: from an average of 3.8 to 2.2.
+
+| Person | Learning curve, first try | After round 1–2 | Final | Finished the worksheet |
+|---|---|---|---|---|
+| T: maths teacher, 15 years of LaTeX | 4 | 2 | 2 | first: partly; final: yes, every line answers, "No problems" |
+| E: mechanical engineer (Mathcad, SpeedCrunch) | 3 | 2 | 2 | first: partly; final: yes, units, checks, `%digits` and `in km/h` as typed |
+| S: first-year student, no LaTeX, no code | 4 | 3 | 2 | first: partly; final: yes, in one go, no workarounds |
+| P: Python developer, no LaTeX | 3 | 2 | 2 | first: partly; final: yes, one specific problem per mistake |
+| R: blind maths student, NVDA, keyboard only | 5 | 3 | 3 | first: no (NVDA heard no answers); final: yes. Rated 3 before loop 4 fixed its two Majors (L4-1, L4-2) |
+
+Learning curve: 1 = none, 5 = steep. In the final round three reviewers wrote the scale backwards ("4/5, up from 2", "isn't a 5 because…") while describing things as easier; the teacher confirmed this when asked, and the table shows the corrected value for all three.
+
+**Gates** at `fix/ide-validation` ef554c3: `cargo build`, `cargo test` (2037 passed, 0 failed, 1 ignored), `cargo clippy -- -D warnings` and `cargo fmt --check` all green. At the start of U28 (27191ba) it was 1907 tests.
+
+## How the panel ran
+
+1. **First try** at `fix/ide-validation` 27191ba (after U27). 5 reports, 75 findings: 9 Blockers, 37 Majors, the rest Minor. The full reports are in the appendix.
+2. **Fix round 1** (`fix/ide-validation`): the Blockers and the editing Majors. A typed closing `$` or `$$` closes maths and Enter gives a clean line (T1); Esc and Right at the end of maths land in prose (T2, T3, S1); one source of closing braces, so a typed `}` closes the box you opened (T4, R3); `/` fractions end on `+ - = < > , )`, Space or `$` (R2, R4, S5); Backspace removes one character and never earlier lines (E1, E16, S2); a click under a box gives a new line (S3); typing after a side icon or menu goes to the page (S4); Ctrl+Z after an automatic conversion gives the typed text back (T8, S17); Tab in prose stays on the page (P1, R11).
+3. **Fix round 2**, three lanes in parallel, merged into `fix/ide-validation`:
+   - **2a, answers and checks** (`wip/f2-answers`): an answer about 1 s after a trailing `=` with no Enter (E3); checks show ✗ with the real value and pass when the value rounds to the written number; `≈`, `~=`, ` ~ `, `approx`, `==`, `<`, `abs(R − 35.3) < 0.1` (E4, S9, P4–P6, R7, T6); decimals beside exact answers (E5, P9); `round(x, n)` and `%digits` (E7, E8); unknown functions are errors with the right form, never a made-up answer (P2, P7, P8, R8); no false "Unused" warnings (S7); `= ?` and unit answers in the reserved slot, so nothing moves (E9).
+   - **2b, screen reader** (`wip/f3-access`): the editor is a text box with the current line as its value; answers, checks and errors in the Math nodes and announced in live regions; F6 cycles regions; Ctrl+Alt+W says where you are; labelled search boxes, Insert items and tabs; a visible focus ring (R1, R5–R10, R12–R14, R16, R17, R19).
+   - **2c, editing and navigation** (`fix/ide-validation`): Up/Down by line, Home/End/PageUp/PageDown (E15, R15); inline maths in a sentence with Ctrl+M or Alt+= (T7, E12, S8, P3); `\[ \]` (T5); no doubled bullets (T9, E13, P11); Tab visits a sum's bounds (S6); code-style lines built up (P13, S16); cheat sheet "Start here" section, Esc closes it (E18, S12, P12); Heading and List in Insert (S14); plain-word hints (S13); `:=` hint (T15); a "maths?" cue while typing (P10).
+4. **Re-check 1** at ad00c5d: no Blockers. New Majors, two of them regressions from round 2c: `v^2/g` read as v^(2/g) (E-N2, from d5cc9b9) and `m/s` units no longer defining (E-N4); Backspace under a box could delete its `$$` (S-N1); Enter after a pause-answer stayed in the box (E-N1); inline maths could not be left with Enter, End, Right or Esc (S-N2, S-N3, E-N3, P-N1, P-N2); multi-line `\[ \]` (T-N1); inline `= ?` (T-N2); Esc in prose dropped keyboard focus (R-N1); inline answers and Problems items silent for NVDA (R19, R12).
+5. **Fix loop 2**, three lanes (`wip/g1-maths`, `wip/g2-editing`, `wip/g3-access`), merged at 6613603. All of the above fixed, plus `%digits` on decimals, hover text on a definition's `=`, typo suggestions (`roundd` → round, `\sinn` → `\sin`), "R about 35.3", unit answers with a decimal, coder hints listed in Problems, answers spoken as maths plus "about …", and `# comments` kept visible.
+6. **Final confirmation** at 6613603: T, S and P: no Blockers or Majors. E: three Majors (E-F1 unit checks have no tolerance, E-F3 the line after `%digits` stays prose, E11 `v in km/h =` does nothing though the cheat sheet lists it). R: one Major (R-F1 Ctrl+Shift+M closes an open Problems panel silently, so keys meant for it edit the document).
+7. **Fix loop 3**, two lanes (`wip/h1-units`, `wip/h2-access`) plus one fix on `fix/ide-validation`. Unit checks round like plain numbers and say why a unit fails (E-F1, E-F2, E-F4); answers with units take `%digits` (E8); the line after a directive auto-detects and `v in km/h =` converts (E-F3, E11); Ctrl+Shift+M takes the keyboard into an open Problems panel (R-F1); inline answers are announced (R-F2); spoken problem levels match the panel (R-F3); every focusable node has a name (R-F4); no vague "This query got no answer." (P-F2); hints say "Hint" (P7, P8); a LaTeX command being typed isn't an error (R14). While confirming, the teacher found `R = 40 m` passing for 35.3 m: a whole number in a check now must match exactly (T-E1, fff92dd).
+8. **Re-check 3** at fff92dd: all ten items above pass. A last end-to-end pass by E, T, R and P found no Blockers and two new Majors: Ctrl+End skipped an empty bullet left at the end of the file (L4-1), and `a_(n+1)` / `∑_(n=1)^10` took only `(n` as the script (L4-2); plus a Minor, inline unit answers spoken as `\mathrm{m/s}` (L4-3).
+9. **Fix loop 4** (412f949, f0e2bc9, ef554c3): all three fixed, each with a replay test that types the reviewer's keys. `_(…)` and `^(…)` now take the whole bracket and drop the grouping brackets (`x^(2n)` → `x^{2n}`). Answers with units are spoken without LaTeX, inline and display alike.
+
+## Open (Minor)
+
+None of these gives a wrong answer or loses work.
+
+- **Typing and editing:**
+  - Ctrl+M on a sentence tail leaves `v/2` linear; Alt+= typing builds a fraction (S16).
+  - A typed `\sum` fills `n = 1` and ∞ and starts in the term; LaTeX order (lower, upper, body) by Tab fills the wrong boxes. Typing `\sum_{n=1}^{10}` in full works (T-N3).
+  - Backspace once too many after the caret returns into a box deletes the `=` of `R = …`; the answer becomes "defined" (S-F1).
+  - Ctrl+Z after `**` restores the source but the page keeps an empty power box until the next key (P-N5).
+  - An empty bullet is left after the last Enter of a list until the caret leaves it (E13).
+  - The "Converted" hint draws over an empty `\frac{}{}` numerator (T-F1).
+- **Display:**
+  - `\sinn` shows "unknowncommand" on the line; the "did you mean `\sin`" is only in Problems (T-N4).
+  - The check tooltip runs off the right edge of the window (T-F2).
+  - A wide empty slot after an inline answer (T-F4, P-N6).
+  - The hover text on a definition's `=` is a little technical (S-F3).
+  - Known and deliberate: an empty row after Enter is not drawn (S10); a display-size ∫ (T13); `$v = 20$` paragraph styling (T14); adjacent maths blocks share one box (S15, the U11 rule); multi-line `$$` gets `\\` rows (T10, the U3 rule); `\theta` is saved as θ (T11).
+- **Keys:** Ctrl+/ makes a note block (now named "Make a note"); a Python user expects a comment (P15). Ctrl+Enter does nothing. F10 and Alt+H do not open the menus (R-N6).
+- **Re-check 3:** a check typed with `\mathrm{m}` has hover text whose words are not wrapped as text (T, not looked at on screen); the `integral(…)` error draws the word "a" in maths italic, though it rightly suggests `int(f, x, a, b)` (E).
+- Fixed in loop 4 and no longer open: unit answers spoken as `\mathrm{m/s}` (S-F2, L4-3).
+
+## Defaults chosen (Ben can change any of these)
+
+- **Answers after a pause.** A line ending in `=` or `= ?` that reads as maths becomes maths and is worked out after about 1 s with no Enter.
+- **Checks.**
+  - `R = 35.3` passes when the value rounds to the written number; the rule applies only to numbers with a decimal point, so a whole number must match exactly. `\overset{?}{=}` stays exact.
+  - `≈` against an expression passes at 3 significant figures; against a written number it uses the rounding rule.
+  - `~` means "about" only as `~=` or with a space on both sides; `a~b` stays LaTeX's space.
+  - A failed check is a warning, not an error, so `mpp check` still runs the file.
+  - `R = expr =` with R not yet defined defines R and shows its value; a later `R = 35.3` is a check.
+- **Undefined names.** "w is not defined" replaces the answer when the answer only repeats the question, or when a plain question mixes defined and undefined names (`w + v` gave `w + 20`). Algebra (`x + x = 2x`), calculus, `solve` and definitions stay quiet.
+- **Fractions.** A `/` fraction ends on `+ - = < > , )`, Space or `$`; `*` and `/` leave an exponent; a template's own exponent box keeps `+` (as in n+1). A `/` after a unit that follows a number stays a unit (`20 m/s`), so `2 m/x` stays linear too.
+- **Inline maths.** Ctrl+M on a sentence that ends in maths and `=` wraps only that tail; Alt+= mid-sentence inserts empty inline maths. Enter in inline maths always closes it, even with the caret in its middle.
+- **Editing.** Backspace on the empty line under a box puts the caret at the end of the box, inside the maths. Tab in prose stays on the page. Esc in prose keeps the keyboard on the page; F6 is the way off it. Up/Down at the top and bottom stay in the editor; Left/Right at the very ends still move on.
+- **Brackets after `_` and `^`.** `a_(n+1)` and `x^(2n)` take the whole bracket as the script and drop the round brackets (`a_{n+1}`, `x^{2n}`). A typed `∑` stays `∑` in the file.
+- **Empty bullets.** Leaving an empty bullet at the end of a list (ArrowUp) deletes it, so Ctrl+End then lands at the end of the last item, as in Word. If the empty bullet is still there, Ctrl+End goes into it.
+- **`\[ \]`.** The editor writes `$$ … $$` when `\]` is typed; an unclosed `\[` stays text while you type.
+- **Comments.** `#` and `//` are comments in maths; a comment on a maths line is drawn dimmed beside the formula.
+- **Cheat sheet.** A "Start here" section instead of a third column, which did not fit the side panel.
+- **Hints.** Coder hints (`print(R)`, SymPy forms) are listed in Problems as "Hint" and spoken once per file, after the caret leaves the line.
+
+## Needs Ben
+
+- **Try the release build by hand** and say whether it is ready to release as **v0.2.0**. Built with `work/release/build.ps1 -NoMsi` from `fix/ide-validation` ef554c3 (2026-12-02): `dist/Math++-0.1.0-portable.zip` (26 MB, `Math++.exe`, `mpp.exe`, docs, examples, licences for 302 crates). `mpp --version` and `mpp check examples/algebra.mpp` were tried. The version in `Cargo.toml` is still 0.1.0; bumping it and the CHANGELOG is part of the release decision.
+- **S15 against U11:** should two maths blocks next to each other get separate boxes? U11 says a run of maths lines shares one box.
+- **T10 against U3:** should a multi-line `$$` block keep the lines as typed, without `\\`? U3 says Enter in display maths makes a `\\` row.
+- **T11:** keep `\theta` in the file as typed instead of writing θ? (C1's default writes Unicode.)
+- **P15:** should Ctrl+/ comment out a line (`%`) rather than make a note block?
+- Every default in the list above.
+
+## Appendix: reports
+
+The five full first-try reports and the re-check reports were kept in a temporary folder during the run and were lost when it was cleared, so they can't be included word for word. Every finding they raised is summarised above under its id (T, E, S, P, R numbers; -N for re-check 1, -F for the final confirmation, L4- for re-check 3), along with what fixed it. The fixes and their replay tests are in the history of `fix/ide-validation` (each commit names its ids) and in `crates/mpp-ide/tests/replay/` (`persona.rs`, `persona2.rs`, `recheck_*.rs`, `recheck_loop4.rs`).

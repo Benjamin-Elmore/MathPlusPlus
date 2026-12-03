@@ -61,6 +61,13 @@ pub struct PageCache {
     pub proof: crate::proof::ProofView,
 }
 
+impl PageCache {
+    /// The editor revision this page was laid out from.
+    pub fn revision(&self) -> u64 {
+        self.key.revision
+    }
+}
+
 /// Modification time and size of a file (`None` when it cannot be read).
 type FileStamp = Option<(Option<std::time::SystemTime>, u64)>;
 
@@ -123,8 +130,12 @@ pub struct Doc {
     pub pin: Option<crate::page::Pin>,
     /// Where the caret was drawn last frame, in screen coordinates.
     pub caret_screen: Option<egui::Rect>,
+    /// The height of the page's view on screen (PageUp and PageDown move by it).
+    pub view_height: f32,
     /// Maths lines: auto-detect, its hints and the lines kept as prose.
     pub maths: crate::editor::mathline::MathsState,
+    /// Where the caret rests (a line ending in `=` is finished after a rest).
+    pub rest: Option<crate::page::mode::Rest>,
     /// Integral bounds above and below the sign (default) or at its side.
     pub integral_limits: IntegralLimits,
     /// The width, size and mode of the last page laid out (problem lists of
@@ -267,7 +278,9 @@ impl Doc {
             caret_side: crate::page::Side::Before,
             pin: None,
             caret_screen: None,
+            view_height: 0.0,
             maths: Default::default(),
+            rest: None,
             integral_limits: IntegralLimits::AboveBelow,
             last_layout: (800.0, crate::layout::BODY_SIZE, Mode::Light),
             show: ShowState::default(),
@@ -639,6 +652,12 @@ impl Doc {
         self.eval.is_some() && self.eval_text == self.editor.text()
     }
 
+    /// True while the caret rests on a line ending in `=` that becomes maths
+    /// when the rest is long enough (see [`crate::page::mode::rest_detect`]).
+    pub fn rest_pending(&self) -> bool {
+        self.rest.is_some_and(|r| r.pending)
+    }
+
     /// How long since the text was last touched.
     pub fn idle_for(&self) -> Duration {
         self.last_edit.elapsed()
@@ -670,13 +689,32 @@ impl Doc {
         self.problem_counts().errors
     }
 
-    /// The template the caret is filling in, while it still has empty boxes.
+    /// Where problems are not shown yet: the template the caret is filling
+    /// in, while it still has empty boxes, or a `\command` the caret is at
+    /// the end of (R14: `\frac` before its `{` is being typed, not wrong),
+    /// to the end of its line.
     fn quiet_range(&self) -> Option<(usize, usize)> {
         let caret = self.editor.caret();
-        let s = self.editor.session_at(caret)?;
-        s.tab_boxes()
-            .any(|b| b.range.is_empty())
-            .then_some((s.range.start, s.range.end))
+        if let Some(s) = self.editor.session_at(caret) {
+            if s.tab_boxes().any(|b| b.range.is_empty()) {
+                return Some((s.range.start, s.range.end));
+            }
+        }
+        let text = self.editor.text();
+        let caret = caret.min(text.len());
+        let before = text.get(..caret)?;
+        let name = before.len()
+            - before
+                .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                .len();
+        let after = text[caret..].chars().next();
+        let typing = name > 0
+            && before[..caret - name].ends_with('\\')
+            && !after.is_some_and(|c| c.is_ascii_alphabetic());
+        typing.then(|| {
+            let end = text[caret..].find('\n').map_or(text.len(), |i| caret + i);
+            (caret - name - 1, end)
+        })
     }
 
     /// The laid-out page for a window width, rebuilt only when something changed.
