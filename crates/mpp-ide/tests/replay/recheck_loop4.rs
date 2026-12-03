@@ -1,6 +1,7 @@
 //! Fix loop 4 of the persona panel: what the reviewer found typing again.
 
 use egui::{Key, Modifiers};
+use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::runner::{run, Seen, Step, H};
 
@@ -71,5 +72,36 @@ fn round_bracket_scripts_take_the_whole_group() {
         s.answers.iter().any(|a| a.contains("1968329/1270080")),
         "the sum answers: {:?}",
         s.answers
+    );
+}
+
+/// Every label on the page's accessibility tree.
+fn labels(h: &H) -> Vec<String> {
+    h.query_all(egui_kittest::kittest::by().predicate(|_| true))
+        .filter_map(|n| n.accesskit_node().label().map(|l| l.to_string()))
+        .collect()
+}
+
+/// L4-3: an inline answer is spoken the way a display answer is (`20 m/s`,
+/// not LaTeX), in its label and in the polite announcement.
+#[test]
+fn inline_answers_are_spoken_like_display_answers() {
+    let mut h = super::runner::fresh();
+    t(&mut h, "v = 20 m/s");
+    k(&mut h, Key::Enter);
+    t(&mut h, "Half of v is v/2 =");
+    super::runner::press(&mut h, Modifiers::COMMAND, Key::M);
+    t(&mut h, " here.");
+    pause(&mut h);
+    let said = h.state().access.polite().to_string();
+    let found: Vec<String> = labels(&h)
+        .into_iter()
+        .filter(|l| l.contains("over 2"))
+        .collect();
+    println!("{said:?} {found:?}");
+    assert!(!said.contains("mathrm") && !found.iter().any(|l| l.contains("mathrm")));
+    assert!(
+        found.iter().any(|l| l.contains("equals 10 m/s")),
+        "{found:?}"
     );
 }

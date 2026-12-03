@@ -40,6 +40,30 @@ impl Said {
     }
 }
 
+/// A value with a unit as words: the copy text when it is plain, else the
+/// LaTeX with its `\mathrm{..}` and `\text{..}` wrappers and spacing removed.
+fn unit_words(latex: &str, copy: &str) -> String {
+    let copy = value_words(copy);
+    if !copy.is_empty() && !copy.contains('\\') {
+        return copy;
+    }
+    let mut out = latex.to_string();
+    for wrap in ["\\mathrm{", "\\text{"] {
+        while let Some(i) = out.find(wrap) {
+            let body = i + wrap.len();
+            let Some(close) = out[body..].find('}') else {
+                break;
+            };
+            let inner = out[body..body + close].to_string();
+            out.replace_range(i..body + close + 1, &inner);
+        }
+    }
+    out.replace("\\,", " ")
+        .replace("\\ ", " ")
+        .trim()
+        .to_string()
+}
+
 /// A value as words: "≈ 1.41" becomes "approximately 1.41".
 fn value_words(v: &str) -> String {
     let v = v.trim();
@@ -88,6 +112,10 @@ fn latex_words(latex: &str, copy: &str) -> String {
     }
     let said = if is_number(exact) {
         exact.to_string()
+    } else if exact.contains("\\mathrm") || exact.contains("\\text") {
+        // A value with a unit (`10 \mathrm{m/s}`) is said as the text a copy
+        // gives (`10 m/s`), never as LaTeX or as a quotient of letters (L4-3).
+        unit_words(exact, copy)
     } else {
         super::speech::speak_math(exact, 0)
     };
@@ -464,6 +492,8 @@ mod tests {
             "R equals 35.3, check fails"
         );
         assert_eq!(value_words("= 2"), "2");
+        assert_eq!(latex_words(r"10 \mathrm{m/s}", "10 m/s"), "10 m/s");
+        assert_eq!(unit_words(r"10\,\mathrm{m/s}", ""), "10 m/s");
         assert_eq!(value_words("\u{2248} 1.414"), "approximately 1.414");
         assert!(Said::Clause("error: no".into()).is_error());
         assert!(!Said::Clause("warning: w".into()).is_error());
