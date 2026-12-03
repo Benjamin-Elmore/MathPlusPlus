@@ -378,7 +378,8 @@ fn checks_with_units_round_like_plain_numbers() {
     for (line, mark) in [
         ("R = 35.3 m", "✓"),
         ("R = 35.31 m", "✓"),
-        ("R = 3530 cm", "✓"),
+        ("R = 3530.0 cm", "✗"),
+        ("R = 3531.2 cm", "✓"),
         ("R = 0.0353 km", "✓"),
         ("R approx 35 m", "✓"),
         ("R ≈ 35.3 m", "✓"),
@@ -387,6 +388,11 @@ fn checks_with_units_round_like_plain_numbers() {
         ("R = 35 m", "✗"),
         ("R = 3540 cm", "✗"),
         ("R approx 36 m", "✗"),
+        // T-E1: zeros at the end of a whole number are not loose.
+        ("R = 3530 cm", "✗"),
+        ("R = 40 m", "✗"),
+        ("R = 4000 cm", "✗"),
+        ("R ≈ 40 m", "✗"),
     ] {
         let src = format!("{RANGE}$$ {line} $$\n");
         let got = verdicts(&src);
@@ -396,8 +402,8 @@ fn checks_with_units_round_like_plain_numbers() {
     // The tolerance in the words of the line.
     let got = verdicts(&format!("{RANGE}$$ R = 35.3 m $$\n"));
     assert!(got[0].contains("±0.05 m"), "{got:?}");
-    let got = verdicts(&format!("{RANGE}$$ R = 3530 cm $$\n"));
-    assert!(got[0].contains("±5 cm"), "{got:?}");
+    let got = verdicts(&format!("{RANGE}$$ R = 3531.2 cm $$\n"));
+    assert!(got[0].contains("±0.05 cm"), "{got:?}");
 }
 
 /// E-F1: a unit on one side only, or of another kind, is a ✗ that says why.

@@ -90,7 +90,7 @@ impl Verdict {
                 format!("≈ (checked numerically to {digits} digits, not proved)")
             }
             // How close counts, in the numbers of the line (T-N5): `35` is ±0.5,
-            // `35.3 m` ±0.05 m, `3530 cm` ±5 cm.
+            // `35.3 m` ±0.05 m.
             Verdict::Rounds { value, written } => match written_tolerance(written) {
                 Some((half, prec, unit)) => {
                     let unit = if unit.is_empty() {
@@ -130,8 +130,8 @@ pub fn written_number(text: &str) -> Option<(f64, usize)> {
 
 /// How close a value must be to pass a check against `written` (a number, with or
 /// without a unit after it): half a unit of its last written digit, and the digits
-/// to show that with. A whole number with a unit and zeros at its end (`3530 cm`)
-/// is read to its last nonzero digit (±5 cm); see [`unit_tolerance`].
+/// to show that with. A whole number, with or without a unit, is ±0.5 (an `=`
+/// check against one must be exact; this is the `≈` reading).
 pub fn written_tolerance(written: &str) -> Option<(f64, usize, &str)> {
     let t = written.trim();
     let (num, unit) = t.split_once(' ').unwrap_or((t, ""));
@@ -145,20 +145,11 @@ pub fn written_tolerance(written: &str) -> Option<(f64, usize, &str)> {
     Some((half, places + 1, unit))
 }
 
-/// Half a unit of the last significant digit of a number written with a unit:
-/// `35.3` ±0.05, `35` ±0.5, `3530` ±5 (the zeros at the end of a whole number
-/// only place the point).
-pub fn unit_tolerance(written: f64, places: usize) -> f64 {
-    if places > 0 || written == 0.0 || written.fract() != 0.0 {
-        return 0.5 * 10f64.powi(-i32::try_from(places).unwrap_or(0));
-    }
-    let mut zeros = 0;
-    let mut n = written.abs();
-    while n >= 10.0 && (n % 10.0) == 0.0 {
-        n /= 10.0;
-        zeros += 1;
-    }
-    0.5 * 10f64.powi(zeros)
+/// Half a unit of the last written digit of a number written with a unit:
+/// `35.3` ±0.05, `35` ±0.5. Zeros at the end of a whole number are not read as
+/// loose: `R = 40 m` must not pass for 35.3 m (T-E1); `≈` is the loose check.
+pub fn unit_tolerance(_written: f64, places: usize) -> f64 {
+    0.5 * 10f64.powi(-i32::try_from(places).unwrap_or(0))
 }
 
 /// True when `value` rounds to the number written with `places` digits after the

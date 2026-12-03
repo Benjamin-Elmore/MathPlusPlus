@@ -198,18 +198,30 @@ impl LineResult {
     /// exact number that is not a whole number (1968329/1270080) its decimal
     /// (1.549767731), so an answer is never only a fraction to work out by hand.
     pub fn decimal_beside(&self) -> Option<String> {
-        if let Some(a) = &self.approx {
-            return Some(a.clone());
-        }
-        let e = match self.value.as_ref()? {
-            Value::Expr(e) => e,
-            _ => return None,
-        };
         // With the digits the file asks for (`%digits 4`, E8).
         let formatted = |f: &dyn Fn() -> Option<String>| match &self.number_format {
             Some(s) => mpp_core::display::with_format(&s.format, f),
             None => f(),
         };
+        let value = match self.value.as_ref() {
+            Some(Value::Expr(e)) => Some(e),
+            _ => None,
+        };
+        if let Some(a) = &self.approx {
+            // An answer with units keeps its decimal from the run, made before the
+            // file's digits applied: under `%digits` it is made again with them
+            // (`20000√3/981 m ≈ 35.31 m`).
+            if let (Some(_), Some(e)) = (&self.number_format, value) {
+                if crate::units_wire::contains_units(e) {
+                    if let Some(d) = formatted(&|| crate::units_wire::approximate(e).ok().flatten())
+                    {
+                        return Some(d);
+                    }
+                }
+            }
+            return Some(a.clone());
+        }
+        let e = value?;
         // An exact answer with units that is not a whole number (E5): 3/2 m/s
         // shows 1.5 m/s beside it.
         if crate::units_wire::contains_units(e) {

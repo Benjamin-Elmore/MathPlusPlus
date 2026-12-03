@@ -119,7 +119,8 @@ fn range_then(line: &'static str) -> H {
 fn checks_with_units_round_and_say_why() {
     for (line, mark) in [
         ("R = 35.3 m", '✓'),
-        ("R = 3530 cm", '✓'),
+        ("R ≈ 3530 cm", '✓'),
+        ("R = 40 m", '✗'),
         ("R approx 35 m", '✓'),
         ("R = 35.4 m", '✗'),
         ("R = 35.3", '✗'),

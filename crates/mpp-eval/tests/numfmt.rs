@@ -326,3 +326,14 @@ fn digits_leave_a_definitions_exact_form_alone() {
     assert_eq!(r.latex.as_deref(), Some("\\frac{20000 \\sqrt{3}}{981}"));
     assert_eq!(r.approx.as_deref(), Some("35.31"));
 }
+
+/// E8: an answer with units takes the digits too (`20000√3/981 m ≈ 35.31 m`).
+#[test]
+fn digits_apply_to_the_decimal_of_an_answer_with_units() {
+    let ev = run(
+        "%digits 4\n\n$$ g = 9.81 m/s^{2} $$\n\n$$ v = 20 m/s $$\n\n$$ R = v^{2} \\sin(\\pi/3)/g $$\n\n$$ R = ? $$\n",
+    );
+    let (_, r) = ev.queries().last().expect("R = ?");
+    let d = r.decimal_beside().unwrap_or_default();
+    assert!(d.starts_with("35.31") && !d.starts_with("35.311"), "{d:?}");
+}

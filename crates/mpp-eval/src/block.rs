@@ -2283,10 +2283,9 @@ impl Run<'_, '_> {
     /// A check where a side carries units (E-F1): `R = 35.3 m`, `R = 3530 cm`,
     /// `R ≈ 35 m`. The value is converted to the unit written on the right, then the
     /// rules for a written number apply to the number: a decimal passes when the
-    /// value rounds to it, a whole number with zeros at its end (`3530`) when it
-    /// rounds to its last nonzero digit, any other whole number only when equal; `≈`
-    /// (`approx`) rounds to the number, or agrees to 3 significant figures with an
-    /// expression. A unit on one side only, or of another kind, is a ✗ with the
+    /// value rounds to it, a whole number only when equal (`R = 40 m` is ✗ for
+    /// 35.3 m, T-E1); `≈` (`approx`) rounds to the number or agrees with it to 3
+    /// significant figures (`R ≈ 3530 cm`), or agrees to 3 with an expression. A unit on one side only, or of another kind, is a ✗ with the
     /// reason in words. None when no side carries units or a value has free names.
     fn unit_check(
         &self,
@@ -2351,11 +2350,12 @@ impl Run<'_, '_> {
             }
         };
         let pass = match written_number(&number) {
-            // `R ≈ 3530 cm` is never stricter than `R = 3530 cm`.
+            // `≈` is never stricter than `=`, and reads `3530 cm` to 3 figures.
             Some((w, places)) if approx => {
                 (value - w).abs() <= unit_tolerance(w, places) * (1.0 + 1e-9) + 1e-12
+                    || crate::check::agrees_roughly(value, w)
             }
-            Some((w, 0)) if unit_tolerance(w, 0) <= 0.5 => {
+            Some((w, 0)) => {
                 let exact = (&converted.value - &qr.value).simplify();
                 exact.is_zero() || (value - w).abs() <= 1e-12 * w.abs().max(1.0)
             }
