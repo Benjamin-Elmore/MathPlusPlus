@@ -1,0 +1,40 @@
+//! Fix loop 4 of the persona panel: what the reviewer found typing again.
+
+use egui::{Key, Modifiers};
+
+use super::runner::{run, Seen, Step, H};
+
+fn t(h: &mut H, s: &'static str) {
+    run(h, &[Step::Type(s)], |_, _, _| {});
+}
+
+fn k(h: &mut H, key: Key) {
+    run(h, &[Step::Key(key)], |_, _, _| {});
+}
+
+fn pause(h: &mut H) {
+    run(h, &[Step::Pause], |_, _, _| {});
+}
+
+/// L4-1: Ctrl+End lands on the true end, the empty bullet's caret stop. The
+/// caret was put at the top the way a jump from the Problems panel does (no
+/// key leaves the bullet, so it stays).
+#[test]
+fn ctrl_end_lands_in_the_trailing_empty_bullet() {
+    let mut h = super::runner::fresh();
+    t(&mut h, "Words.");
+    k(&mut h, Key::Enter);
+    t(&mut h, "- a");
+    k(&mut h, Key::Enter);
+    assert_eq!(Seen::of(&h).text, "Words.\n\n- a\n- ");
+    h.state_mut()
+        .doc_mut()
+        .expect("doc")
+        .editor
+        .move_caret(0, false);
+    pause(&mut h);
+    super::runner::press(&mut h, Modifiers::COMMAND, Key::End);
+    t(&mut h, "Done.");
+    let s = Seen::of(&h);
+    assert_eq!(s.text, "Words.\n\n- a\n- Done.");
+}

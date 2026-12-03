@@ -1575,7 +1575,22 @@ fn layout_list(
                 x += adv * size;
             }
         }
-        y += flow(cx, &item.content, st, x0 + indent, y, w - indent, c);
+        let stops_before = c.stops.len();
+        let h = flow(cx, &item.content, st, x0 + indent, y, w - indent, c);
+        // An empty item (`- ` just typed) still has a caret stop, after its
+        // marker, so the caret can stand there (Ctrl+End, jumps).
+        if c.stops.len() == stops_before && item.content.is_empty() {
+            let end = item.span.end.min(cx.src.len());
+            if cx.src.is_char_boundary(end) {
+                c.stops.push(CaretStop {
+                    x: x0 + indent,
+                    top: y + size * 0.21,
+                    bottom: y + size * 1.31,
+                    offset: end,
+                });
+            }
+        }
+        y += h;
         for child in &item.children {
             y += layout_list(input, cx, child, x0 + indent, y, w - indent, c);
         }
