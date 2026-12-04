@@ -36,7 +36,8 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 
 | Item | What | Done when | State |
 |---|---|---|---|
-| E9 | Edit / Preview switch (toolbar, View menu, Ctrl+E if free). Edit: grey blocks, × buttons, "H1 H2 H3" labels in the margin by headings. Preview: the clean paper look with no markers. The choice is saved | Replay tests for both modes; setting survives a restart | todo |
+| E8b | A starter toolbar along the top so a new user can do everything by clicking (Ben: "more buttons to make it more intuitive at the start"). Buttons, each with an icon, a short label and its key in the tooltip: ∑ Maths block, New equation line (Shift+Enter), Heading H1 H2 H3, Text (turn back to normal text), Fraction, Power, Square root, Integral, Sum, Bold, Italic, Undo, Redo. Maths buttons put the template at the caret with the caret in its first box (same as the Insert menu). A setting can hide the toolbar | Kittest clicks every button and checks the file text; screenshot check light and dark; keyboard and screen-reader names set | todo |
+| E9 | Edit / Preview switch: a button in the top-right corner of the window (Ben), also in the View menu with Ctrl+E as its key (if free). Edit: grey blocks, × buttons, "H1 H2 H3" labels in the margin by headings. Preview: the clean paper look with no markers, and you can still type in it (Ben: "Preview should let me type"). The choice is saved | Replay tests for both modes, typing works in Preview; setting survives a restart | todo |
 | E10 | Help: cheat sheet, docs/guide.mpp and CHANGELOG.mpp list the new keys | Cheat-sheet test finds them | todo |
 
 ## Phase F5: check and ship
@@ -47,5 +48,5 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 | E12 | Push, open the PR to main ("stacked on #17, merge #17 first") | PR open; Done / Blocked / Needs Ben reported | todo |
 
 ## Questions for Ben before go
-- Ctrl+E for Edit/Preview, or another key?
-- Should Preview be read-only, or still let you type (just with no markers)?
+- Answered 2026-12-04: Preview lets you type; the switch is a button in the top-right corner. Ctrl+E kept as its key unless Ben says otherwise.
+- Ben to confirm the starter toolbar buttons (E8b).
