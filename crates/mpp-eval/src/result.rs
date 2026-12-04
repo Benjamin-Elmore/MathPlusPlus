@@ -110,6 +110,9 @@ pub struct LineResult {
     /// `x = 5` on a maths line read as a definition, because `x` was not defined yet
     /// (the editor marks it so the reading is visible).
     pub implicit: bool,
+    /// A check's left side as a decimal (`35.31194307`), shown beside its ✓ or ✗
+    /// so a failed check says what the value really is.
+    pub left: Option<String>,
 }
 
 impl LineResult {
@@ -138,6 +141,7 @@ impl LineResult {
             open: false,
             shows_value: false,
             implicit: false,
+            left: None,
         }
     }
 
@@ -188,6 +192,47 @@ impl LineResult {
         let mut plain = self.clone();
         plain.text = self.plain.clone().or_else(|| self.text.clone());
         plain.answer()
+    }
+
+    /// The decimal shown beside an exact answer: the 10-digit approximation, or for an
+    /// exact number that is not a whole number (1968329/1270080) its decimal
+    /// (1.549767731), so an answer is never only a fraction to work out by hand.
+    pub fn decimal_beside(&self) -> Option<String> {
+        // With the digits the file asks for (`%digits 4`, E8).
+        let formatted = |f: &dyn Fn() -> Option<String>| match &self.number_format {
+            Some(s) => mpp_core::display::with_format(&s.format, f),
+            None => f(),
+        };
+        let value = match self.value.as_ref() {
+            Some(Value::Expr(e)) => Some(e),
+            _ => None,
+        };
+        if let Some(a) = &self.approx {
+            // An answer with units keeps its decimal from the run, made before the
+            // file's digits applied: under `%digits` it is made again with them
+            // (`20000√3/981 m ≈ 35.31 m`).
+            if let (Some(_), Some(e)) = (&self.number_format, value) {
+                if crate::units_wire::contains_units(e) {
+                    if let Some(d) = formatted(&|| crate::units_wire::approximate(e).ok().flatten())
+                    {
+                        return Some(d);
+                    }
+                }
+            }
+            return Some(a.clone());
+        }
+        let e = value?;
+        // An exact answer with units that is not a whole number (E5): 3/2 m/s
+        // shows 1.5 m/s beside it.
+        if crate::units_wire::contains_units(e) {
+            let a = formatted(&|| crate::units_wire::approximate(e).ok().flatten())?;
+            let shown = |t: &Option<String>| t.as_deref() == Some(a.as_str());
+            return (!shown(&self.text) && !shown(&self.plain)).then_some(a);
+        }
+        let n = e.as_number()?;
+        (n.is_exact() && n.as_rational().is_some() && !n.is_integer())
+            .then(|| formatted(&|| crate::numeric::approximate(e).ok()))
+            .flatten()
     }
 
     /// Sets the value with its LaTeX and plain text.

@@ -1463,13 +1463,15 @@ fn integrals_tab_from_the_integrand_through_the_slot_table_order() {
     let mut ed = Editor::new("");
     let sid = insert_into(&mut ed, "int.def", None);
     assert_eq!(walk(&mut ed, sid, false, 2), ["upper", "lower"]);
-    // A sum's index and limits have defaults: Tab from the term leaves.
+    // A sum's index and limits hold defaults, but Tab from the term still
+    // visits them (U28, S6), then leaves.
     let mut ed = Editor::new("");
     let sid = insert_into(&mut ed, "sum", None);
     ed.insert_text("n");
+    assert_eq!(walk(&mut ed, sid, true, 3), ["index", "start", "end"]);
     ed.tab(true);
     let end = ed.session(sid).expect("session").range.end;
-    assert_eq!(ed.caret(), end, "sum: Tab from the term leaves");
+    assert_eq!(ed.caret(), end, "sum: then Tab leaves");
 }
 
 #[test]
@@ -1769,7 +1771,7 @@ fn empty_required_boxes_give_a_fill_in_hint_and_no_answer() {
     let page = page_of(&ed);
     let b = &page.blocks[0];
     let hint = insert::fill_in_hint(&ed, &page, &(b.span.start..b.span.end));
-    assert_eq!(hint.as_deref(), Some("fill in: integrand"));
+    assert_eq!(hint.as_deref(), Some("type what is integrated"));
     // Optional bounds are not asked for; once the integrand is there, nothing is.
     ed.insert_text("x");
     let page = page_of(&ed);
@@ -1786,14 +1788,14 @@ fn empty_required_boxes_give_a_fill_in_hint_and_no_answer() {
     let b = &page.blocks[0];
     assert_eq!(
         insert::fill_in_hint(&ed, &page, &(b.span.start..b.span.end)).as_deref(),
-        Some("fill in: integrand")
+        Some("type what is integrated")
     );
     ed.insert_text("x");
     let page = page_of(&ed);
     let b = &page.blocks[0];
     assert_eq!(
         insert::fill_in_hint(&ed, &page, &(b.span.start..b.span.end)).as_deref(),
-        Some("fill in: lower bound")
+        Some("type the lower bound")
     );
     // No answer while a box is empty.
     assert_eq!(

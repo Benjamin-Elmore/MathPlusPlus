@@ -1,0 +1,53 @@
+# Math++ editing flow: run state
+
+## Queue "EDITFLOW" (Ben, 2026-12-04): READY, prepped with draft PR; starts on Ben's go
+
+Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math block or type around it, something like Obsidian is nice because I can always go to the next line after an equation. I have 0 access it feels like once I'm in a math block." He also wants: grey maths blocks, an × in the corner of a block to remove it, quick multi-line equations, a preview and non-preview mode, clear headings, and a key or button for making a maths block.
+
+**Rules.** Branch `feat/editing-flow` (worktree `C:\Elmore\MathPP-flow`), stacked on PR #17 (`fix/ide-validation`). One PR to main at the end; Ben merges #17 first, then this one. No Claude trailers. Gates after every item: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`. Never send Ctrl+S in kittest. Each item starts with a failing kittest replay test that shows the problem.
+
+## Phase F1: get out of maths (top priority)
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E1 | Find out why the caret gets trapped in a display maths block | A replay test reproduces Ben's "stuck" case and the cause is written here | todo |
+| E1b | Make the caret easy to see in maths: thicker caret in the accent colour, the box the caret is in gets a light outline, and the block the caret is in gets a stronger edge than the others. Ben: "can't clearly see where my cursor is" | Screenshot check in light and dark; contrast tests pass | todo |
+| E2 | Down arrow on the last line of a maths block goes to the line under it; Up on the first line goes above. No line there: make an empty text line | Replay tests for block in the middle, at the end and at the start of a file | todo |
+| E3 | Enter anywhere in a maths block (outside a template box) leaves it and starts a text line under it. Today Enter starts a new line inside the block (Ben: "when I press enter on the math block, it goes to a new line on the block"); that job moves to Shift+Enter (E7). Esc always leaves the block. Right at the very end and Left at the very start leave it | Replay tests for each key | todo |
+| E4 | A click in empty space beside or under a block puts the caret outside it (makes a text line at the file end if needed) | Replay test with clicks | todo |
+
+## Phase F2: see and remove blocks
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E5 | Maths blocks get a soft grey background in light and dark mode | Contrast tests pass; screenshot check | todo |
+| E5b | Answers the IDE shows but that are not in the file (auto results like "= 4") are drawn in blue, including the "=" sign in front of them, so they never look like typed text. Ben: "the equal sign appears real when it's not". Check every answer kind (auto result, kept result, check ✓/✗, preview value) | Screenshot check light and dark; contrast tests pass; typed "=" stays normal ink | todo |
+| E6 | An × in the top-right corner of a block (on hover, or when the caret is in it) removes the block and its blank line in one undo step. Backspace in an empty block removes it too. Ctrl+M on a maths line turns it back into text | Replay tests; Ctrl+Z brings the block back | todo |
+
+## Phase F3: writing maths faster
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E7 | Shift+Enter in a maths block adds a new line to the same equation (wraps it in `aligned` with `\`); the caret goes to the new line | Replay test; the file text is valid and evaluates | todo |
+| E7b | A new maths block starts truly empty: no "=" left over from the line before and no "=" placeholder or shown answer until something is typed. Ben: "it keeps the equals sign. I want to be able to have an empty math block that I start with, rather than having to use Insert". Find where the "=" comes from (carried over by Enter, a kept result, or a shown answer on an empty line) | Replay test: Enter out of a block with an answer, then Ctrl+M and the ∑ button, give an empty block with only the caret in it | todo |
+| E8 | A "∑ Maths" toolbar button that does the same as Ctrl+M (an empty block with the caret in it, no Insert menu needed); menus and tooltips show Ctrl+M, Alt+=, Ctrl+1/2/3 | Kittest finds the button and the shortcut text | todo |
+
+## Phase F4: edit and preview
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E8b | A starter toolbar along the top so a new user can do everything by clicking (Ben: "more buttons to make it more intuitive at the start"). Buttons, each with an icon, a short label and its key in the tooltip: ∑ Maths block, New equation line (Shift+Enter), Heading H1 H2 H3, Text (turn back to normal text), Fraction, Power, Square root, Integral, Sum, Bold, Italic, Undo, Redo. Maths buttons put the template at the caret with the caret in its first box (same as the Insert menu). A setting can hide the toolbar | Kittest clicks every button and checks the file text; screenshot check light and dark; keyboard and screen-reader names set | todo |
+| E8c | Markdown-style typing, like Obsidian (Ben: "I need something flexible like markdown"). In Edit mode the line or block the caret is on shows its markers in faint grey (`# `, `**`, `*`, `$`, `$$`, `- `, `1. `) so you can see and delete them; every other line stays typeset. Typing them works anywhere: `# `/`## `/`### ` makes a heading, `$$` makes an empty maths block with the caret inside, `$…$` makes inline maths, `**…**` bold, `*…*` italic, `- ` and `1. ` lists, `---` a rule. Backspace right after a marker removes the marker (heading back to text, block back to text). Keeps the existing rules in editor/rules.rs; the file stays valid .mpp | Replay test for each marker: type it, see the result, Backspace undoes it; screenshot of the caret line showing markers | todo |
+| E9 | Edit / Preview switch: a button in the top-right corner of the window (Ben), also in the View menu with Ctrl+E as its key (if free). Edit: grey blocks, × buttons, "H1 H2 H3" labels in the margin by headings, markers on the caret line (E8c). Preview: the clean paper look with no markers, and you can still type in it (Ben: "Preview should let me type"). The choice is saved | Replay tests for both modes, typing works in Preview; setting survives a restart | todo |
+| E10 | Help: cheat sheet, docs/guide.mpp and CHANGELOG.mpp list the new keys | Cheat-sheet test finds them | todo |
+
+## Phase F5: check and ship
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E11 | Gates green; release build on Windows; Ben's case tried by hand | All gates green | todo |
+| E12 | Push, open the PR to main ("stacked on #17, merge #17 first") | PR open; Done / Blocked / Needs Ben reported | todo |
+
+## Questions for Ben before go
+- Answered 2026-12-04: Preview lets you type; the switch is a button in the top-right corner. Ctrl+E kept as its key unless Ben says otherwise.
+- Starter toolbar buttons (E8b) confirmed by Ben 2026-12-04 ("Exactly").
