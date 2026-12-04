@@ -1,6 +1,6 @@
 # Math++ editing flow: run state
 
-## Queue "EDITFLOW" (Ben, 2026-12-04): WAITING FOR BEN'S GO
+## Queue "EDITFLOW" (Ben, 2026-12-04): READY, prepped with draft PR; starts on Ben's go
 
 Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math block or type around it, something like Obsidian is nice because I can always go to the next line after an equation. I have 0 access it feels like once I'm in a math block." He also wants: grey maths blocks, an × in the corner of a block to remove it, quick multi-line equations, a preview and non-preview mode, clear headings, and a key or button for making a maths block.
 
