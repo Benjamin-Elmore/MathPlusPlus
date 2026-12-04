@@ -21,6 +21,7 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 | Item | What | Done when | State |
 |---|---|---|---|
 | E5 | Maths blocks get a soft grey background in light and dark mode | Contrast tests pass; screenshot check | todo |
+| E5b | Answers the IDE shows but that are not in the file (auto results like "= 4") are drawn in blue, including the "=" sign in front of them, so they never look like typed text. Ben: "the equal sign appears real when it's not". Check every answer kind (auto result, kept result, check ✓/✗, preview value) | Screenshot check light and dark; contrast tests pass; typed "=" stays normal ink | todo |
 | E6 | An × in the top-right corner of a block (on hover, or when the caret is in it) removes the block and its blank line in one undo step. Backspace in an empty block removes it too. Ctrl+M on a maths line turns it back into text | Replay tests; Ctrl+Z brings the block back | todo |
 
 ## Phase F3: writing maths faster
