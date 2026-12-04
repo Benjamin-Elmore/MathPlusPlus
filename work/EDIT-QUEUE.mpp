@@ -1,0 +1,48 @@
+# Math++ editing flow: run state
+
+## Queue "EDITFLOW" (Ben, 2026-12-04): WAITING FOR BEN'S GO
+
+Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math block or type around it, something like Obsidian is nice because I can always go to the next line after an equation. I have 0 access it feels like once I'm in a math block." He also wants: grey maths blocks, an × in the corner of a block to remove it, quick multi-line equations, a preview and non-preview mode, clear headings, and a key or button for making a maths block.
+
+**Rules.** Branch `feat/editing-flow` (worktree `C:\Elmore\MathPP-flow`), stacked on PR #17 (`fix/ide-validation`). One PR to main at the end; Ben merges #17 first, then this one. No Claude trailers. Gates after every item: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`. Never send Ctrl+S in kittest. Each item starts with a failing kittest replay test that shows the problem.
+
+## Phase F1: get out of maths (top priority)
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E1 | Find out why the caret gets trapped in a display maths block | A replay test reproduces Ben's "stuck" case and the cause is written here | todo |
+| E2 | Down arrow on the last line of a maths block goes to the line under it; Up on the first line goes above. No line there: make an empty text line | Replay tests for block in the middle, at the end and at the start of a file | todo |
+| E3 | Enter at the end of a maths block (outside a template box) starts a text line under it. Esc always leaves the block. Right at the very end and Left at the very start leave it | Replay tests for each key | todo |
+| E4 | A click in empty space beside or under a block puts the caret outside it (makes a text line at the file end if needed) | Replay test with clicks | todo |
+
+## Phase F2: see and remove blocks
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E5 | Maths blocks get a soft grey background in light and dark mode | Contrast tests pass; screenshot check | todo |
+| E6 | An × in the top-right corner of a block (on hover, or when the caret is in it) removes the block and its blank line in one undo step. Backspace in an empty block removes it too. Ctrl+M on a maths line turns it back into text | Replay tests; Ctrl+Z brings the block back | todo |
+
+## Phase F3: writing maths faster
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E7 | Shift+Enter in a maths block adds a new line to the same equation (wraps it in `aligned` with `\`); the caret goes to the new line | Replay test; the file text is valid and evaluates | todo |
+| E8 | A "∑ Maths" toolbar button that does the same as Ctrl+M; menus and tooltips show Ctrl+M, Alt+=, Ctrl+1/2/3 | Kittest finds the button and the shortcut text | todo |
+
+## Phase F4: edit and preview
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E9 | Edit / Preview switch (toolbar, View menu, Ctrl+E if free). Edit: grey blocks, × buttons, "H1 H2 H3" labels in the margin by headings. Preview: the clean paper look with no markers. The choice is saved | Replay tests for both modes; setting survives a restart | todo |
+| E10 | Help: cheat sheet, docs/guide.mpp and CHANGELOG.mpp list the new keys | Cheat-sheet test finds them | todo |
+
+## Phase F5: check and ship
+
+| Item | What | Done when | State |
+|---|---|---|---|
+| E11 | Gates green; release build on Windows; Ben's case tried by hand | All gates green | todo |
+| E12 | Push, open the PR to main ("stacked on #17, merge #17 first") | PR open; Done / Blocked / Needs Ben reported | todo |
+
+## Questions for Ben before go
+- Ctrl+E for Edit/Preview, or another key?
+- Should Preview be read-only, or still let you type (just with no markers)?
