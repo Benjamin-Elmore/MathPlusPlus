@@ -29,7 +29,8 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 | Item | What | Done when | State |
 |---|---|---|---|
 | E7 | Shift+Enter in a maths block adds a new line to the same equation (wraps it in `aligned` with `\`); the caret goes to the new line | Replay test; the file text is valid and evaluates | todo |
-| E8 | A "∑ Maths" toolbar button that does the same as Ctrl+M; menus and tooltips show Ctrl+M, Alt+=, Ctrl+1/2/3 | Kittest finds the button and the shortcut text | todo |
+| E7b | A new maths block starts truly empty: no "=" left over from the line before and no "=" placeholder or shown answer until something is typed. Ben: "it keeps the equals sign. I want to be able to have an empty math block that I start with, rather than having to use Insert". Find where the "=" comes from (carried over by Enter, a kept result, or a shown answer on an empty line) | Replay test: Enter out of a block with an answer, then Ctrl+M and the ∑ button, give an empty block with only the caret in it | todo |
+| E8 | A "∑ Maths" toolbar button that does the same as Ctrl+M (an empty block with the caret in it, no Insert menu needed); menus and tooltips show Ctrl+M, Alt+=, Ctrl+1/2/3 | Kittest finds the button and the shortcut text | todo |
 
 ## Phase F4: edit and preview
 
