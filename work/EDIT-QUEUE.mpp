@@ -13,7 +13,7 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 | E1 | Find out why the caret gets trapped in a display maths block | A replay test reproduces Ben's "stuck" case and the cause is written here | todo |
 | E1b | Make the caret easy to see in maths: thicker caret in the accent colour, the box the caret is in gets a light outline, and the block the caret is in gets a stronger edge than the others. Ben: "can't clearly see where my cursor is" | Screenshot check in light and dark; contrast tests pass | todo |
 | E2 | Down arrow on the last line of a maths block goes to the line under it; Up on the first line goes above. No line there: make an empty text line | Replay tests for block in the middle, at the end and at the start of a file | todo |
-| E3 | Enter at the end of a maths block (outside a template box) starts a text line under it. Esc always leaves the block. Right at the very end and Left at the very start leave it | Replay tests for each key | todo |
+| E3 | Enter anywhere in a maths block (outside a template box) leaves it and starts a text line under it. Today Enter starts a new line inside the block (Ben: "when I press enter on the math block, it goes to a new line on the block"); that job moves to Shift+Enter (E7). Esc always leaves the block. Right at the very end and Left at the very start leave it | Replay tests for each key | todo |
 | E4 | A click in empty space beside or under a block puts the caret outside it (makes a text line at the file end if needed) | Replay test with clicks | todo |
 
 ## Phase F2: see and remove blocks
