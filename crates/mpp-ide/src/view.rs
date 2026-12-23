@@ -573,6 +573,10 @@ fn edge_release(
         return None;
     }
     let page = &pc.page;
+    if in_block(doc, page) {
+        // Left at the start of a maths block goes onto the line above it.
+        return None;
+    }
     let (caret, side) = (doc.editor.caret(), doc.caret_side);
     match key {
         Key::ArrowLeft => page
@@ -587,11 +591,28 @@ fn edge_release(
     }
 }
 
-/// Esc does one thing, the first of: close a popup, leave the template box,
-/// leave the maths (the caret goes just after it). True when the caret moved.
+/// True when the caret is in a closed display maths block (or just after it).
+fn in_block(doc: &Doc, page: &crate::page::Page) -> bool {
+    let caret = doc.editor.caret();
+    let maths = page.in_math(caret)
+        || page
+            .block_at(caret)
+            .is_some_and(|b| b.tag == BlockTag::Math);
+    maths && doc.editor.display_block().is_some()
+}
+
+/// Esc does one thing, the first of: close a popup, leave the maths block onto
+/// a text line under it, leave the template box, leave inline maths (the caret
+/// goes just after it). True when the caret moved.
 fn escape(doc: &mut Doc, page: &crate::page::Page, cx: &mut ViewCtx<'_>) -> bool {
     if cx.completion.take().is_some() || cx.diag.peek.take().is_some() {
         return false;
+    }
+    if in_block(doc, page) && doc.editor.leave_block() {
+        doc.touched();
+        doc.caret_side = Side::Before;
+        doc.want_x = None;
+        return true;
     }
     let caret = doc.editor.caret();
     // Out of a template, typing after it stays out of its last box (the `x`
@@ -1319,7 +1340,7 @@ fn paint_page(
     if focused {
         if let Some(s) = page.caret_stop_on(doc.editor.caret(), doc.caret_side) {
             let x = origin.x + s.x;
-            // In maths the caret takes the maths colour and is a little wider.
+            // In maths the caret takes the maths colour and is wider (E1b).
             let maths = page.in_math(doc.editor.caret());
             let color =
                 crate::page::mode::caret_color(page, doc.editor.caret(), &cx.mode.palette());
@@ -1328,7 +1349,7 @@ fn paint_page(
                     Pos2::new(x, origin.y + s.top),
                     Pos2::new(x, origin.y + s.bottom),
                 ],
-                Stroke::new(if maths { 2.0 } else { 1.6 }, color),
+                Stroke::new(if maths { 3.0 } else { 1.8 }, color),
             );
         }
     }
@@ -1390,6 +1411,22 @@ fn handle_pointer(
             doc.editor.move_caret(o, shift);
             doc.caret_side = side;
             doc.want_x = None;
+            // Beside or under a maths box is outside it (E4).
+            if !shift && !command && in_block(doc, &pc.page) {
+                let size = pc.page.blocks.first().map_or(16.0, |b| b.dl.font_size);
+                let outside = crate::page::mode::bands(&pc.page, size)
+                    .iter()
+                    .find(|b| b.start <= o && o <= b.end)
+                    .is_some_and(|b| {
+                        let r = b.rect;
+                        local.y > r.bottom()
+                            || local.y >= r.top() && (local.x < r.left() || local.x > r.right())
+                    });
+                if outside && doc.editor.step_under_block() {
+                    doc.touched();
+                    doc.caret_side = Side::Before;
+                }
+            }
             return true;
         }
     } else if resp.dragged() {
@@ -1752,6 +1789,19 @@ fn key_pressed(
                 doc.want_x = None;
                 return true;
             }
+            // Enter leaves a maths block, from anywhere in it; Shift+Enter
+            // starts a new row of it (EDITFLOW E3, E7).
+            if in_block(doc, page) {
+                if shift {
+                    doc.editor.enter(true, false);
+                } else {
+                    doc.editor.leave_block();
+                }
+                doc.touched();
+                doc.caret_side = Side::Before;
+                doc.want_x = None;
+                return true;
+            }
             // Enter in inline maths closes it and starts a new prose line, as
             // in Word (S-N2, E-N3, P-N1).
             if in_math
@@ -1873,6 +1923,10 @@ fn key_pressed(
             } else if let Some((t, side)) = page.step_on(caret, doc.caret_side, fwd) {
                 doc.editor.move_caret(t, shift);
                 doc.caret_side = side;
+            } else if !fwd && !shift && in_block(doc, page) && doc.editor.leave_block_up() {
+                // Left at the start of a block that opens the file.
+                doc.touched();
+                doc.caret_side = Side::Before;
             }
             true
         }
@@ -1901,7 +1955,19 @@ fn key_pressed(
             {
                 doc.editor.move_caret(t, shift);
                 doc.caret_side = side;
-            } else if let Some((lo, hi)) = page.line_ends(text, caret, doc.caret_side) {
+            } else if !shift
+                && in_block(doc, page)
+                && if up {
+                    doc.editor.leave_block_up()
+                } else {
+                    doc.editor.leave_block()
+                }
+            {
+                // No line there: a new text line, never stuck in the maths.
+                doc.touched();
+                doc.caret_side = Side::Before;
+            } else if let Some((lo, hi)) = page.line_ends(doc.editor.text(), caret, doc.caret_side)
+            {
                 // No line above (below): to the start (end) of this one.
                 doc.editor.move_caret(if up { lo } else { hi }, shift);
                 doc.caret_side = if up { Side::After } else { Side::Before };

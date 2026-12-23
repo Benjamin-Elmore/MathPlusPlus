@@ -102,7 +102,7 @@ pub fn caret_color(page: &Page, offset: usize, pal: &Palette) -> Color32 {
 }
 
 /// Paints the maths boxes, their markers and the inline chips (under the text).
-/// The box holding the caret gets a slightly stronger outline.
+/// The box holding the caret gets a thicker, stronger outline.
 pub fn paint_maths(
     painter: &Painter,
     page: &Page,
@@ -127,7 +127,12 @@ pub fn paint_maths(
             continue;
         }
         let here = caret.is_some_and(|c| band.start <= c && c <= band.end);
-        let width = if here { 1.6 } else { 1.0 };
+        // The box being typed in stands out from the others (E1b).
+        let (width, outline) = if here {
+            (2.5, c32(pal.maths_marker))
+        } else {
+            (1.0, outline)
+        };
         painter.rect(
             rect,
             size * 0.3,
