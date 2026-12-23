@@ -690,7 +690,7 @@ fn report_ui(ui: &mut Ui, report: &RunReport, theme: Theme) -> Option<Decision> 
             ui,
             &format!("The agent says: {}", report.agent_says.trim()),
             15.0,
-            tinted(theme, theme.auto_result),
+            tinted(theme, theme.placeholder_label),
             70,
         );
     }

@@ -140,8 +140,18 @@ mod tests {
 
     #[test]
     fn modes_use_the_render_themes() {
-        assert_eq!(Mode::Light.theme(), Theme::LIGHT);
-        assert_eq!(Mode::Dark.theme(), Theme::DARK);
+        // The same page as on paper, but for the shades that sit on the grey of a
+        // maths box and the results only the IDE shows.
+        for (mode, paper) in [(Mode::Light, Theme::LIGHT), (Mode::Dark, Theme::DARK)] {
+            let t = mode.theme();
+            let same = Theme {
+                auto_result: paper.auto_result,
+                placeholder_outline: paper.placeholder_outline,
+                placeholder_label: paper.placeholder_label,
+                ..t
+            };
+            assert_eq!(same, paper);
+        }
     }
 
     #[test]

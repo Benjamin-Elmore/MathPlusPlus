@@ -268,7 +268,21 @@ fn results_are_coloured_and_replace_the_question_mark() {
         })
         .collect();
     assert_eq!(colours, [Theme::LIGHT.auto_result]);
-    assert_eq!(glyphs(&dl, '=').len(), 1);
+    // The `=` nobody typed has the result's colour; a typed one is ink.
+    let equals = |dl: &DisplayList| -> Vec<mpp_render::Color> {
+        dl.items
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Glyph { ch: '=', color, .. } => Some(*color),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(equals(&dl), [Theme::LIGHT.auto_result]);
+    assert_eq!(
+        equals(&layout_latex(r"1 + 1 = ?", &ghost)),
+        [Theme::LIGHT.text]
+    );
 }
 
 #[test]

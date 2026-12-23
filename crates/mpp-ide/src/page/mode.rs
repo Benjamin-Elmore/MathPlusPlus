@@ -1,4 +1,4 @@
-//! Maths or prose, on the page: every maths block sits in an outlined, tinted
+//! Maths or prose, on the page: every maths block sits in an outlined, grey
 //! box with a ∑ marker in the left margin (a run of maths lines shares one box),
 //! inline `$…$` maths gets a tinted chip, and the caret takes the maths colour
 //! inside maths. Prose stays plain. All colours come from the theme.
@@ -25,7 +25,7 @@ pub struct Band {
 }
 
 /// How far the box reaches out of the column on each side, in ems.
-const OUTSET: f32 = 0.35;
+pub(super) const OUTSET: f32 = 0.35;
 
 /// The maths boxes of a page.
 pub fn bands(page: &Page, size: f32) -> Vec<Band> {

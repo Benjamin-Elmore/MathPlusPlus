@@ -16,6 +16,7 @@ mod mathcache;
 pub mod mode;
 pub mod paper;
 pub mod pin;
+pub mod remove;
 
 use egui::{Pos2, Rect, Vec2};
 use mpp_eval::NumberFormat;

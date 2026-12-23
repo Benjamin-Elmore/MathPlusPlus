@@ -66,7 +66,7 @@ pub struct Palette {
     pub edge: Color,
     /// The quick-fix light bulb.
     pub bulb: Color,
-    /// The light wash inside a maths box and behind an inline maths chip.
+    /// The soft neutral grey inside a maths box and behind an inline maths chip.
     pub maths_tint: Color,
     /// The thin outline of a maths box.
     pub maths_outline: Color,
@@ -85,7 +85,11 @@ pub struct Palette {
 
 impl Palette {
     pub const LIGHT: Palette = Palette {
-        theme: Theme::LIGHT,
+        theme: Theme {
+            // What the IDE shows by itself is blue, never like typed text.
+            auto_result: Theme::LIGHT.result,
+            ..Theme::LIGHT
+        },
         panel: Color::rgb(0xf6, 0xf6, 0xf2),
         widget: Color::rgb(0xe9, 0xe9, 0xe5),
         widget_hover: Color::rgb(0xd9, 0xd9, 0xd4),
@@ -98,8 +102,8 @@ impl Palette {
         scrollbar: Color::rgb(0x8c, 0x8c, 0x8c),
         edge: Color::rgb(0xe4, 0xe4, 0xe0),
         bulb: Color::rgb(0xe8, 0xb0, 0x10),
-        maths_tint: Color::rgb(0xee, 0xf3, 0xfa),
-        maths_outline: Color::rgb(0x6f, 0x8b, 0xb8),
+        maths_tint: Color::rgb(0xed, 0xed, 0xed),
+        maths_outline: Color::rgb(0x66, 0x84, 0xb2),
         maths_marker: Color::rgb(0x2f, 0x5f, 0x9e),
         maths_caret: Color::rgb(0x1d, 0x5b, 0xb0),
         focus_box: Color::rgb(0x9b, 0x2f, 0x8a),
@@ -108,7 +112,13 @@ impl Palette {
     };
 
     pub const DARK: Palette = Palette {
-        theme: Theme::DARK,
+        theme: Theme {
+            // Lighter than on paper: they also sit on the grey of a maths box.
+            placeholder_outline: Color::rgb(0x7c, 0x7c, 0x7c),
+            placeholder_label: Color::rgb(0x9a, 0x9a, 0x9a),
+            auto_result: Theme::DARK.result,
+            ..Theme::DARK
+        },
         panel: Color::rgb(0x22, 0x23, 0x26),
         widget: Color::rgb(0x2e, 0x2f, 0x33),
         widget_hover: Color::rgb(0x3b, 0x3c, 0x41),
@@ -121,7 +131,7 @@ impl Palette {
         scrollbar: Color::rgb(0x88, 0x88, 0x8d),
         edge: Color::rgb(0x2a, 0x2b, 0x2e),
         bulb: Color::rgb(0xf5, 0xc8, 0x3c),
-        maths_tint: Color::rgb(0x1d, 0x23, 0x2c),
+        maths_tint: Color::rgb(0x2a, 0x2a, 0x2a),
         maths_outline: Color::rgb(0x5f, 0x7c, 0xa8),
         maths_marker: Color::rgb(0x8f, 0xb0, 0xe0),
         maths_caret: Color::rgb(0x7a, 0xb4, 0xff),
@@ -232,6 +242,7 @@ impl Palette {
                 self.maths_caret,
                 self.maths_tint,
             ),
+            ("× under the pointer", t.error, self.widget_hover),
             ("focus box in a maths box", self.focus_box, self.maths_tint),
             (
                 "parent box in a maths box",

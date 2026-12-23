@@ -462,6 +462,12 @@ impl IdeApp {
                 }
             }
         }
+        // One at a time: removing a block moves the ones after it.
+        if let Some(block) = crate::page::remove::take_clicks(ctx).pop() {
+            if let Some(d) = self.doc_mut() {
+                crate::page::remove::remove(d, block);
+            }
+        }
         // Before Ctrl+W (close tab), which would match it too.
         let (where_key, back, fwd) = ctx.input_mut(|i| {
             (

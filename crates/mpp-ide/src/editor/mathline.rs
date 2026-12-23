@@ -367,7 +367,7 @@ fn wrap(line: &str) -> (String, Vec<(usize, usize)>) {
 impl Editor {
     /// Replaces `range` with `with` as an undo step of its own; the caret goes to
     /// `caret` when given, or keeps its place relative to the text around it.
-    fn maths_step(&mut self, range: Range<usize>, with: &str, caret: Option<usize>) {
+    pub(super) fn maths_step(&mut self, range: Range<usize>, with: &str, caret: Option<usize>) {
         self.record(EditKind::Other, false);
         self.splice(range, with);
         if let Some(c) = caret {

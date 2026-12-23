@@ -273,7 +273,11 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                 .and_then(|p| pc0.page.link_at(p - origin.to_vec2()))
                 .map(|l| l.link.target.clone())
                 .filter(|t| *t != crate::page::LinkTarget::Tip);
-            if let Some(line) = step_click {
+            let (size, page) = (cx.size, &pc0.page);
+            if crate::page::remove::pointer(ui, &resp, doc, page, origin, size) {
+                // The × of a maths block has the pointer (E6): the caret, and
+                // so the view, stays where it is.
+            } else if let Some(line) = step_click {
                 doc.show_mut().toggle_steps(line);
             } else if let Some(target) = link_click {
                 // A pass that egui runs again (after a layout change) sees the same
@@ -413,6 +417,11 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                     .hover_pos()
                     .and_then(|p| pc.page.link_at(p - origin.to_vec2()))
                     .is_some_and(|l| l.link.target != crate::page::LinkTarget::Tip);
+                let over_link = over_link
+                    || resp.hover_pos().is_some_and(|p| {
+                        crate::page::remove::button_at(&pc.page, p - origin.to_vec2(), cx.size)
+                            .is_some()
+                    });
                 ui.ctx().set_cursor_icon(if over_bulb || over_link {
                     CursorIcon::PointingHand
                 } else {
@@ -1233,6 +1242,18 @@ fn paint_page(
         let at = Pos2::new(origin.x, top);
         paint_display_list(painter, &b.dl, at);
     }
+    let pointer = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| clip.contains(*p));
+    crate::page::remove::paint(
+        painter,
+        page,
+        origin,
+        &cx.mode.palette(),
+        cx.size,
+        caret,
+        pointer,
+    );
     // In maths, the part holding the caret is boxed, its structure more faintly (U14).
     if let Some(c) = caret.filter(|&c| page.in_math(c)) {
         let pal = cx.mode.palette();
@@ -1826,6 +1847,12 @@ fn key_pressed(
         }
         Key::Backspace | Key::Delete => {
             let fwd = key == Key::Delete;
+            if !fwd && doc.editor.backspace_empty_block() {
+                doc.touched();
+                *cx.completion = None;
+                doc.want_x = None;
+                return true;
+            }
             if !fwd && doc.editor.selection().is_none() && doc.editor.backspace_into_maths() {
                 doc.touched();
                 *cx.completion = None;
