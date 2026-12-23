@@ -61,3 +61,7 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 - Home goes to the start of the text first, then before the marker.
 - Backspace also removes heading, list and rule markers in Preview, where they are not shown.
 - Removing a list marker makes the text a paragraph of its own.
+- ✓ stays green and ✗ red, with the right value beside a ✗ in red. An answer kept with Ctrl+Enter is in the file, so it is normal ink.
+- Backspace in an empty block removes it and puts the caret at the end of the text above.
+- Toolbar: Text also turns a maths block back into text; Integral puts in the version with bounds; ∑ is grey on headings and lists, where Ctrl+M does nothing.
+- Bold and Italic have no shortcut key (Ctrl+B is the side bar), and the file format cannot hold both on the same words.

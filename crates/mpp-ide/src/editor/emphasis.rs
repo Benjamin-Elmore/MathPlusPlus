@@ -177,10 +177,9 @@ impl Editor {
         let mark = list_marker(line).map_or_else(|| heading_prefix(line), |(_, _, c)| c);
         let content = (ls + mark).min(le);
         if r.is_empty() {
-            let c = r.start;
-            return (c >= content)
-                .then(|| at_caret(text, content, le, c, kind.marker()))
-                .flatten();
+            // Before the line's own marker: at the start of its words.
+            let c = r.start.max(content);
+            return at_caret(text, content, le, c, kind.marker());
         }
         if r.start < content {
             let gap = text.get(content..r.end)?;
@@ -304,7 +303,6 @@ mod tests {
             ("‹a $x› + 1$", Bold),
             ("```\n‹a›\n```", Bold),
             ("*a|*", Bold),
-            ("|# Title", Bold),
         ] {
             assert_eq!(run(from, kind), None, "{from} {kind:?}");
         }
@@ -318,6 +316,8 @@ mod tests {
             ("a **|** b", Bold, "a | b"),
             ("a **word|** b", Bold, "a **word**| b"),
             ("|", Italic, "*|*"),
+            ("|# Title", Bold, "# **|**Title"),
+            ("|- item", Italic, "- *|*item"),
             ("*|*", Italic, "|"),
         ] {
             assert_eq!(run(from, kind).as_deref(), Some(to), "{from} {kind:?}");
