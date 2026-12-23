@@ -6,7 +6,12 @@
 //! (`UPDATE_SNAPSHOTS=1` writes them).
 
 mod basics;
+mod blocks;
+mod empty;
 mod escape;
+mod leave;
+mod markers;
+mod modes;
 mod persona;
 mod persona2;
 mod recheck_editing;

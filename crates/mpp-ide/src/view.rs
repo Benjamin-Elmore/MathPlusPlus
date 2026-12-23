@@ -21,7 +21,7 @@ use crate::diagnostics::ui::{self as dui, DiagUi, FixMenu, MenuOutcome};
 use crate::doc::{Doc, PageCache};
 use crate::editor::symbols::{completions, word_at, Completion};
 use crate::insert::{self, InsertUi};
-use crate::page::{BlockTag, Side};
+use crate::page::{BlockTag, Side, ViewMode};
 use crate::paint::{c32, paint_display_list, paint_text};
 use crate::theme::Mode;
 use crate::typeset;
@@ -59,6 +59,8 @@ pub enum ViewEvent {
 /// What the view needs from the app.
 pub struct ViewCtx<'a> {
     pub mode: Mode,
+    /// Edit or Preview: editing aids are drawn only when `view.is_edit()`.
+    pub view: ViewMode,
     pub size: f32,
     pub completion: &'a mut Option<CompletionState>,
     /// The last copy made inside the app: (what other apps got, the source).
@@ -222,6 +224,9 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
             let avail_w = ui.available_width();
             let avail_h = ui.available_height();
             doc.view_height = ui.clip_rect().height();
+            if cx.active {
+                doc.hold_markers(ui.input(|i| i.pointer.primary_down()));
+            }
             let pc0 = doc.page(avail_w, cx.size, cx.mode);
             // The caret's line stays where it was drawn when the page grows or
             // shrinks above it (an answer arriving): the view scrolls instead.
@@ -273,7 +278,12 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                 .and_then(|p| pc0.page.link_at(p - origin.to_vec2()))
                 .map(|l| l.link.target.clone())
                 .filter(|t| *t != crate::page::LinkTarget::Tip);
-            if let Some(line) = step_click {
+            let (size, page) = (cx.size, &pc0.page);
+            if cx.view.is_edit() && crate::page::remove::pointer(ui, &resp, doc, page, origin, size)
+            {
+                // The × of a maths block has the pointer (E6): the caret, and
+                // so the view, stays where it is.
+            } else if let Some(line) = step_click {
                 doc.show_mut().toggle_steps(line);
             } else if let Some(target) = link_click {
                 // A pass that egui runs again (after a layout change) sees the same
@@ -295,10 +305,11 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                     open_fix_menu(doc, &pc0, cx, span, r.right_bottom());
                 }
             } else {
-                moved = handle_pointer(ui, &resp, doc, &pc0, origin, &mut events);
+                moved = handle_pointer(ui, &resp, doc, &pc0, origin, cx.view, &mut events);
                 if resp.double_clicked() || resp.triple_clicked() {
                     if let Some(p) = resp.interact_pointer_pos() {
-                        let at = p - origin.to_vec2();
+                        let by = doc.press.map_or(Vec2::ZERO, |q| q.moved(&pc0.page));
+                        let at = p - origin.to_vec2() + by;
                         moved |= crate::editor::select::multi_click(
                             &mut doc.editor,
                             &pc0.page,
@@ -310,6 +321,9 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                 if moved {
                     cx.diag.peek = None;
                 }
+            }
+            if cx.active {
+                moved |= std::mem::take(&mut doc.caret_moved);
             }
             if focused && !cx.insert.menu.open && !cx.diag.menu_open() {
                 moved |= handle_keys(ui, doc, &pc0, cx, &mut events);
@@ -336,6 +350,13 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
             // The text may have changed: draw the up-to-date page.
             let pc = doc.page(avail_w, cx.size, cx.mode);
             let mut shift = pin_shift(doc, &pc, pinned, scrolled);
+            if moved && pc.revision() == pc0.revision() && !Arc::ptr_eq(&pc0, &pc) {
+                // Only the caret moved, to a line that shows its markers now:
+                // that line stays where it was, whatever the one it left does.
+                let (caret, side) = (doc.editor.caret(), doc.caret_side);
+                doc.pin = crate::page::Pin::new(&pc0.page, doc.editor.text(), caret, side);
+                shift = shift0 + pin_shift(doc, &pc, pinned, scrolled + shift0);
+            }
             if moved && pinned && doc.scroll_to.is_none() {
                 // A caret moved past the bottom of the view (Enter on the last
                 // line) is scrolled to in this very frame, not the next one,
@@ -413,6 +434,12 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                     .hover_pos()
                     .and_then(|p| pc.page.link_at(p - origin.to_vec2()))
                     .is_some_and(|l| l.link.target != crate::page::LinkTarget::Tip);
+                let over_link = over_link
+                    || resp.hover_pos().is_some_and(|p| {
+                        crate::page::remove::button_at(&pc.page, p - origin.to_vec2(), cx.size)
+                            .filter(|_| cx.view.is_edit())
+                            .is_some()
+                    });
                 ui.ctx().set_cursor_icon(if over_bulb || over_link {
                     CursorIcon::PointingHand
                 } else {
@@ -573,6 +600,10 @@ fn edge_release(
         return None;
     }
     let page = &pc.page;
+    if in_block(doc, page) {
+        // Left at the start of a maths block goes onto the line above it.
+        return None;
+    }
     let (caret, side) = (doc.editor.caret(), doc.caret_side);
     match key {
         Key::ArrowLeft => page
@@ -587,11 +618,28 @@ fn edge_release(
     }
 }
 
-/// Esc does one thing, the first of: close a popup, leave the template box,
-/// leave the maths (the caret goes just after it). True when the caret moved.
+/// True when the caret is in a closed display maths block (or just after it).
+fn in_block(doc: &Doc, page: &crate::page::Page) -> bool {
+    let caret = doc.editor.caret();
+    let maths = page.in_math(caret)
+        || page
+            .block_at(caret)
+            .is_some_and(|b| b.tag == BlockTag::Math);
+    maths && doc.editor.display_block().is_some()
+}
+
+/// Esc does one thing, the first of: close a popup, leave the maths block onto
+/// a text line under it, leave the template box, leave inline maths (the caret
+/// goes just after it). True when the caret moved.
 fn escape(doc: &mut Doc, page: &crate::page::Page, cx: &mut ViewCtx<'_>) -> bool {
     if cx.completion.take().is_some() || cx.diag.peek.take().is_some() {
         return false;
+    }
+    if in_block(doc, page) && doc.editor.leave_block() {
+        doc.touched();
+        doc.caret_side = Side::Before;
+        doc.want_x = None;
+        return true;
     }
     let caret = doc.editor.caret();
     // Out of a template, typing after it stays out of its last box (the `x`
@@ -1164,8 +1212,12 @@ fn paint_page(
     let page = &pc.page;
     let off = origin.to_vec2();
     let caret = focused.then(|| doc.editor.caret());
-    crate::page::mode::paint_maths(painter, page, origin, &cx.mode.palette(), cx.size, caret);
-    crate::access::annotate(ui, doc, pc, origin, cx.size);
+    let pal = cx.mode.palette();
+    crate::page::mode::paint_maths(painter, page, origin, &pal, cx.size, caret, cx.view);
+    crate::page::view_mode::paint_heading_labels(
+        painter, page, &pc.doc, origin, theme, cx.size, cx.view,
+    );
+    crate::access::annotate(ui, doc, pc, origin, cx.size, cx.view);
     if let Some(span) = doc.highlight {
         if let Some(r) = page.rect_of_span(span) {
             let c = c32(cx.mode.palette().highlight);
@@ -1173,7 +1225,7 @@ fn paint_page(
         }
     }
     // The template box the caret is in is lightly highlighted.
-    if focused {
+    if focused && cx.view.is_edit() {
         let caret = doc.editor.caret();
         let current = doc.editor.session_at(caret).and_then(|s| {
             let b = &s.boxes[s.box_at(caret)?];
@@ -1212,8 +1264,23 @@ fn paint_page(
         let at = Pos2::new(origin.x, top);
         paint_display_list(painter, &b.dl, at);
     }
+    crate::page::markers::paint(painter, page, origin);
+    let pointer = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| clip.contains(*p));
+    if cx.view.is_edit() {
+        crate::page::remove::paint(
+            painter,
+            page,
+            origin,
+            &cx.mode.palette(),
+            cx.size,
+            caret,
+            pointer,
+        );
+    }
     // In maths, the part holding the caret is boxed, its structure more faintly (U14).
-    if let Some(c) = caret.filter(|&c| page.in_math(c)) {
+    if let Some(c) = caret.filter(|&c| cx.view.is_edit() && page.in_math(c)) {
         let pal = cx.mode.palette();
         crate::page::caret_path::paint_focus(painter, page, &pc.doc, c, origin, &pal);
     }
@@ -1319,16 +1386,18 @@ fn paint_page(
     if focused {
         if let Some(s) = page.caret_stop_on(doc.editor.caret(), doc.caret_side) {
             let x = origin.x + s.x;
-            // In maths the caret takes the maths colour and is a little wider.
+            // In maths the caret takes the maths colour and is wider (E1b).
             let maths = page.in_math(doc.editor.caret());
             let color =
                 crate::page::mode::caret_color(page, doc.editor.caret(), &cx.mode.palette());
+            // A little taller than the symbols, so it shows in a small box too.
+            let over = if maths { 2.0 } else { 0.0 };
             painter.line_segment(
                 [
-                    Pos2::new(x, origin.y + s.top),
-                    Pos2::new(x, origin.y + s.bottom),
+                    Pos2::new(x, origin.y + s.top - over),
+                    Pos2::new(x, origin.y + s.bottom + over),
                 ],
-                Stroke::new(if maths { 2.0 } else { 1.6 }, color),
+                Stroke::new(if maths { 2.5 } else { 1.8 }, color),
             );
         }
     }
@@ -1340,6 +1409,7 @@ fn handle_pointer(
     doc: &mut Doc,
     pc: &Arc<PageCache>,
     origin: Pos2,
+    view: ViewMode,
     events: &mut Vec<ViewEvent>,
 ) -> bool {
     let (pressed, shift, command) = ui.input(|i| {
@@ -1353,7 +1423,7 @@ fn handle_pointer(
         return false;
     };
     let local = pos - origin.to_vec2();
-    if pressed && resp.hovered() && !shift {
+    if pressed && resp.hovered() && !shift && view.is_edit() {
         // A click on a ∑ marker flips its line between maths and prose.
         let size = pc.page.blocks.first().map_or(16.0, |b| b.dl.font_size);
         if let Some(band) = crate::page::mode::marker_at(&pc.page, local, size) {
@@ -1381,7 +1451,9 @@ fn handle_pointer(
         return true;
     }
     if pressed && resp.hovered() {
-        if let Some((o, side)) = pc.page.side_at(local) {
+        let rev = doc.editor.revision();
+        doc.press = crate::page::press::Press::at(doc.press, &pc.page, pos, local, rev);
+        if let Some((o, side)) = doc.press.map(|p| p.place()) {
             if command {
                 events.push(ViewEvent::GotoAt(o));
             } else if !shift {
@@ -1390,6 +1462,22 @@ fn handle_pointer(
             doc.editor.move_caret(o, shift);
             doc.caret_side = side;
             doc.want_x = None;
+            // Beside or under a maths box is outside it (E4).
+            if !shift && !command && in_block(doc, &pc.page) {
+                let size = pc.page.blocks.first().map_or(16.0, |b| b.dl.font_size);
+                let outside = crate::page::mode::bands(&pc.page, size)
+                    .iter()
+                    .find(|b| b.start <= o && o <= b.end)
+                    .is_some_and(|b| {
+                        let r = b.rect;
+                        local.y > r.bottom()
+                            || local.y >= r.top() && (local.x < r.left() || local.x > r.right())
+                    });
+                if outside && doc.editor.step_under_block() {
+                    doc.touched();
+                    doc.caret_side = Side::Before;
+                }
+            }
             return true;
         }
     } else if resp.dragged() {
@@ -1681,7 +1769,7 @@ fn key_pressed(
             }
             Key::Home => {
                 if let Some((lo, _)) = page.offset_extent() {
-                    doc.editor.move_caret(lo, shift);
+                    doc.editor.move_caret(page.home(lo, caret), shift);
                     doc.caret_side = Side::After;
                 }
                 doc.want_x = None;
@@ -1752,6 +1840,19 @@ fn key_pressed(
                 doc.want_x = None;
                 return true;
             }
+            // Enter leaves a maths block, from anywhere in it; Shift+Enter
+            // starts a new row of it (EDITFLOW E3, E7).
+            if in_block(doc, page) {
+                if shift {
+                    doc.editor.enter(true, false);
+                } else {
+                    doc.editor.leave_block();
+                }
+                doc.touched();
+                doc.caret_side = Side::Before;
+                doc.want_x = None;
+                return true;
+            }
             // Enter in inline maths closes it and starts a new prose line, as
             // in Word (S-N2, E-N3, P-N1).
             if in_math
@@ -1774,6 +1875,14 @@ fn key_pressed(
         }
         Key::Backspace | Key::Delete => {
             let fwd = key == Key::Delete;
+            if (!fwd && doc.editor.backspace_empty_block())
+                || doc.editor.delete_marker(&mut doc.maths, page, fwd)
+            {
+                doc.touched();
+                *cx.completion = None;
+                doc.want_x = None;
+                return true;
+            }
             if !fwd && doc.editor.selection().is_none() && doc.editor.backspace_into_maths() {
                 doc.touched();
                 *cx.completion = None;
@@ -1873,6 +1982,10 @@ fn key_pressed(
             } else if let Some((t, side)) = page.step_on(caret, doc.caret_side, fwd) {
                 doc.editor.move_caret(t, shift);
                 doc.caret_side = side;
+            } else if !fwd && !shift && in_block(doc, page) && doc.editor.leave_block_up() {
+                // Left at the start of a block that opens the file.
+                doc.touched();
+                doc.caret_side = Side::Before;
             }
             true
         }
@@ -1901,7 +2014,19 @@ fn key_pressed(
             {
                 doc.editor.move_caret(t, shift);
                 doc.caret_side = side;
-            } else if let Some((lo, hi)) = page.line_ends(text, caret, doc.caret_side) {
+            } else if !shift
+                && in_block(doc, page)
+                && if up {
+                    doc.editor.leave_block_up()
+                } else {
+                    doc.editor.leave_block()
+                }
+            {
+                // No line there: a new text line, never stuck in the maths.
+                doc.touched();
+                doc.caret_side = Side::Before;
+            } else if let Some((lo, hi)) = page.line_ends(doc.editor.text(), caret, doc.caret_side)
+            {
                 // No line above (below): to the start (end) of this one.
                 doc.editor.move_caret(if up { lo } else { hi }, shift);
                 doc.caret_side = if up { Side::After } else { Side::Before };

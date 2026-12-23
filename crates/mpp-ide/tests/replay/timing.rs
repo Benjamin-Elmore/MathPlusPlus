@@ -6,6 +6,8 @@
 
 use std::time::Duration;
 
+use mpp_ide::page::ViewMode;
+
 use super::runner::{app_with, harness, run, Seen, Step};
 
 /// A 200-line worksheet: headings, prose and maths lines with answers.
@@ -24,6 +26,50 @@ fn long_file() -> String {
         i += 1;
     }
     s
+}
+
+/// The median frame of `steps` on the long file, in ms.
+fn median(view: ViewMode, text: &str, at: usize, steps: &[Step], what: &str) -> f64 {
+    let mut app = app_with(text);
+    app.view_mode = view;
+    app.doc_mut().expect("doc").editor.move_caret(at, false);
+    let mut h = harness(app);
+    h.run_steps(3);
+    run(&mut h, &[Step::Pause], |_, _, _| {});
+    let r = run(&mut h, steps, |_, _, s: &Seen| {
+        assert!(s.drawn_now, "a key was drawn a frame late");
+    });
+    let mut ms: Vec<f64> = r
+        .key_frames
+        .iter()
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .collect();
+    ms.sort_by(f64::total_cmp);
+    let m = ms[ms.len() / 2];
+    println!(
+        "E8c timing, {what}, {view:?}: median {m:.1} ms, max {:.1} ms",
+        ms[ms.len() - 1]
+    );
+    m
+}
+
+/// Markers (E8c) cost little: typing on a line that shows them is as quick as
+/// in Preview, and a move to another line, which lays the page out once more,
+/// stays near a key. Compared with each other, so a busy machine slows both.
+#[test]
+fn showing_markers_keeps_keys_and_moves_quick() {
+    let text = long_file().replace("about part 45", "**about** $x$ part 45");
+    let at = text.find(" part 45").expect("the line") + 5;
+    let keys = [Step::Type("more words typed on this line")];
+    let mut moves = vec![Step::Key(egui::Key::ArrowUp); 30];
+    moves.extend([Step::Key(egui::Key::ArrowDown); 30]);
+    let (edit, clean) = (ViewMode::Edit, ViewMode::Preview);
+    let plain = median(clean, &text, at, &keys, "typing");
+    let typing = median(edit, &text, at, &keys, "typing");
+    median(clean, &text, text.len(), &moves, "Up and Down");
+    let moving = median(edit, &text, text.len(), &moves, "Up and Down");
+    assert!(typing < plain * 1.5 + 5.0, "{typing:.1} ms, not {plain:.1}");
+    assert!(moving < plain * 2.0 + 5.0, "{moving:.1} ms, not {plain:.1}");
 }
 
 #[test]

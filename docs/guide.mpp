@@ -24,6 +24,10 @@ Put maths between dollar signs. A single pair, `$x^2$`, sits inside a sentence; 
 
 A run of letters that is a known name (a Greek letter, `sin`, `ln`, `det`) means that name. Any other run of letters is a product of single letters, so `xy` is $x y$. For a longer name, write `\operatorname{name}`, or give it a subscript such as `v_0`. A change written with `\Delta` is one name too: `\Delta x`, `\Delta t`, `ΔV`.
 
+In the editor, Ctrl+M starts an equation on its own line. Enter, Esc or the Down arrow takes you out of it to the line under it, Up at the top takes you above it, and Shift+Enter adds another line to the same equation. A click beside or under the box also puts you outside it. The × at the corner of a box removes that equation, and Ctrl+Z brings it back.
+
+The toolbar along the top does all of this by clicking (View → Toolbar hides it). The switch at the top right, or Ctrl+E, changes between Editing, which shows grey maths boxes and the markers of the line you are on, and Preview, the clean page. You can type in both.
+
 Prose is written like a plain text note. Use `#` for headings, `**bold**` and `*italic*`, `-` for bullet lists, `1.` for numbered lists, `>` for a quotation, and a table with `|` between columns. Put a line of three dashes for a rule. Anything between triple backticks is shown exactly as typed and never worked out.
 
 ## 3. Asking questions

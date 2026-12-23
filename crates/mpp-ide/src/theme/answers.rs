@@ -1,5 +1,5 @@
 //! Answer slot colours (U16, U17), in a block of their own: the answer to a line
-//! ending in `=`, a definition's grey value, a dimmed answer from the last run, an
+//! ending in `=`, a definition's value, a dimmed answer from the last run, an
 //! error, and a check that holds or fails. Each readable one passes 4.5:1 on its page.
 
 use mpp_render::{Color, Theme};
@@ -9,7 +9,7 @@ use mpp_render::{Color, Theme};
 pub struct AnswerColors {
     /// An answer to a line ending in `=`.
     pub answer: Color,
-    /// A definition's value, shown in grey (`E := 2x + 5` → `= 15`).
+    /// A definition's value, shown in blue (`E := 2x + 5` → `= 15`).
     pub preview: Color,
     /// An answer from the last run while a new one is going.
     pub stale: Color,
@@ -31,19 +31,21 @@ fn is_light(theme: &Theme) -> bool {
 
 /// The answer colours for a theme.
 pub fn answer_colors(theme: &Theme) -> AnswerColors {
-    let (answer, holds) = if is_light(theme) {
-        (Color::rgb(0x0a, 0x6b, 0x5e), Color::rgb(0x1a, 0x7f, 0x37))
+    // One blue for every answer that is not in the file.
+    let answer = theme.result;
+    let holds = if is_light(theme) {
+        Color::rgb(0x18, 0x76, 0x2f)
     } else {
-        (Color::rgb(0x6f, 0xd6, 0xc4), Color::rgb(0x56, 0xd3, 0x64))
+        Color::rgb(0x56, 0xd3, 0x64)
     };
     AnswerColors {
         answer,
-        preview: theme.auto_result,
+        preview: answer,
         stale: mix(answer, theme.background, 0.55),
         error: theme.error,
         holds,
         fails: theme.error,
-        mark: theme.auto_result,
+        mark: theme.placeholder_label,
     }
 }
 

@@ -367,7 +367,7 @@ fn wrap(line: &str) -> (String, Vec<(usize, usize)>) {
 impl Editor {
     /// Replaces `range` with `with` as an undo step of its own; the caret goes to
     /// `caret` when given, or keeps its place relative to the text around it.
-    fn maths_step(&mut self, range: Range<usize>, with: &str, caret: Option<usize>) {
+    pub(super) fn maths_step(&mut self, range: Range<usize>, with: &str, caret: Option<usize>) {
         self.record(EditKind::Other, false);
         self.splice(range, with);
         if let Some(c) = caret {
@@ -573,6 +573,12 @@ impl Editor {
         if in_fence(&self.text, ls) || display_marks(&self.text[..ls]).len() % 2 == 1 {
             return false;
         }
+        // `\]` alone on the line under a maths block, typed to close it after
+        // Enter had already left it: used up, as the block is closed.
+        if self.text[ls..le].trim() == "\\]" && self.text[..ls].trim_end().ends_with("$$") {
+            self.maths_step(ls..le, "", Some(ls));
+            return true;
+        }
         let Some(open) = self.text[ls..c - 2].rfind("\\[").map(|i| ls + i) else {
             return false;
         };
@@ -738,13 +744,79 @@ impl Editor {
         let Some(end) = self.maths_end() else {
             return false;
         };
+        self.text_line_below(end);
+        true
+    }
+
+    /// Puts the caret on an empty text line right under the block ending at
+    /// `end`, writing one (an undo step) when there is none to see there.
+    fn text_line_below(&mut self, end: usize) {
         let rest = &self.text[end..];
-        let empty_below = rest == "\n\n" || rest.starts_with("\n\n\n");
-        if empty_below {
+        let newlines = rest.len() - rest.trim_start_matches('\n').len();
+        let last = rest.trim().is_empty();
+        // What parts an empty line from the blocks around it (page/blank.rs).
+        let missing = match newlines {
+            4.. => "",
+            3 if !last => "\n",
+            2.. if last => "",
+            _ => "\n\n",
+        };
+        if missing.is_empty() {
             self.move_caret(end + 2, false);
         } else {
-            self.maths_step(end..end, "\n\n", Some(end + 2));
+            self.maths_step(end..end, missing, Some(end + 2));
             self.last_kind = None;
+        }
+    }
+
+    /// The closed `$$ … $$` block the caret is in (or just after): the offsets
+    /// of its opening `$$` and just after its closing one.
+    pub fn display_block(&self) -> Option<(usize, usize)> {
+        display_around(&self.text, self.caret)
+            .filter(|&(o, c)| c != usize::MAX && o < c)
+            .map(|(o, c)| (o, c + 2))
+    }
+
+    /// Enter, Esc, or Down on the last row: out of the maths block (and of
+    /// every template box in it) onto an empty text line under it. False when
+    /// the caret is in no closed block.
+    pub fn leave_block(&mut self) -> bool {
+        if self.display_block().is_none() {
+            return false;
+        }
+        self.leave_templates();
+        let Some((_, end)) = self.display_block() else {
+            return false;
+        };
+        self.text_line_below(end);
+        true
+    }
+
+    /// Up on the first row of a block with no line above it, or Left at its
+    /// start: onto an empty text line above it, written when there is none.
+    /// False when the caret is in no closed block.
+    pub fn leave_block_up(&mut self) -> bool {
+        let Some((open, _)) = self.display_block() else {
+            return false;
+        };
+        self.maths_step(open..open, "\n\n", Some(open));
+        self.last_kind = None;
+        true
+    }
+
+    /// A click beside or under the block holding the caret: onto the text
+    /// line under it when there is one, else onto a new empty one.
+    pub fn step_under_block(&mut self) -> bool {
+        let Some((_, end)) = self.display_block() else {
+            return false;
+        };
+        let rest = &self.text[end..];
+        let gap = rest.len() - rest.trim_start_matches('\n').len();
+        let next = &rest[gap..];
+        if (2..4).contains(&gap) && !next.trim().is_empty() && !next.starts_with("$$") {
+            self.move_caret(end + gap, false);
+        } else {
+            self.text_line_below(end);
         }
         true
     }

@@ -209,6 +209,19 @@ pub const SECTIONS: &[Section] = &[
             ),
             tip("Alt+=", "Starts a maths line", None, None),
             tip("Ctrl+M", "Starts a maths line", None, None),
+            tip("Ctrl+E", "Switches between Editing and Preview", None, None),
+            tip(
+                "Enter, Esc or Down (in maths)",
+                "Leaves the maths for the line under it",
+                None,
+                None,
+            ),
+            tip(
+                "Shift+Enter (in maths)",
+                "Adds a line to the same equation",
+                None,
+                None,
+            ),
             tip(
                 "Ctrl+/",
                 "Makes the block a note (a comment, not worked out); again takes it back",

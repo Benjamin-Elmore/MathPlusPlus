@@ -1,4 +1,4 @@
-//! Maths or prose, on the page: every maths block sits in an outlined, tinted
+//! Maths or prose, on the page: every maths block sits in an outlined, grey
 //! box with a ∑ marker in the left margin (a run of maths lines shares one box),
 //! inline `$…$` maths gets a tinted chip, and the caret takes the maths colour
 //! inside maths. Prose stays plain. All colours come from the theme.
@@ -6,7 +6,7 @@
 use egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use mpp_render::FontId;
 
-use super::{BlockTag, Page};
+use super::{BlockTag, Page, ViewMode};
 use crate::editor::mathline::LineMark;
 use crate::theme::{c32, Palette};
 
@@ -25,7 +25,7 @@ pub struct Band {
 }
 
 /// How far the box reaches out of the column on each side, in ems.
-const OUTSET: f32 = 0.35;
+pub(super) const OUTSET: f32 = 0.35;
 
 /// The maths boxes of a page.
 pub fn bands(page: &Page, size: f32) -> Vec<Band> {
@@ -102,7 +102,8 @@ pub fn caret_color(page: &Page, offset: usize, pal: &Palette) -> Color32 {
 }
 
 /// Paints the maths boxes, their markers and the inline chips (under the text).
-/// The box holding the caret gets a slightly stronger outline.
+/// The box holding the caret gets a thicker, stronger outline. Preview draws
+/// none of them.
 pub fn paint_maths(
     painter: &Painter,
     page: &Page,
@@ -110,7 +111,11 @@ pub fn paint_maths(
     pal: &Palette,
     size: f32,
     caret: Option<usize>,
+    view: ViewMode,
 ) {
+    if !view.is_edit() {
+        return;
+    }
     let clip = painter.clip_rect();
     let off = origin.to_vec2();
     let tint = c32(pal.maths_tint);
@@ -127,7 +132,12 @@ pub fn paint_maths(
             continue;
         }
         let here = caret.is_some_and(|c| band.start <= c && c <= band.end);
-        let width = if here { 1.6 } else { 1.0 };
+        // The box being typed in stands out from the others (E1b).
+        let (width, outline) = if here {
+            (2.5, c32(pal.maths_marker))
+        } else {
+            (1.0, outline)
+        };
         painter.rect(
             rect,
             size * 0.3,

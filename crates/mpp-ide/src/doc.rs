@@ -32,6 +32,8 @@ struct CacheKey {
     show: u64,
     /// The caret is in the title block (its empty fields show their labels).
     title: bool,
+    /// The part of the file whose markers show: the caret's line, in Edit mode.
+    reveal: Option<(usize, usize)>,
     /// Bumped when a new proof check arrives.
     proof: u64,
 }
@@ -101,6 +103,9 @@ pub struct Doc {
     pub untitled: u32,
     /// The page takes keyboard focus on its next frame (a file picked in Open files).
     pub take_focus: bool,
+    /// The toolbar or a menu moved the caret: the page's next frame shows it,
+    /// as after a key.
+    pub caret_moved: bool,
     pub editor: Editor,
     saved: String,
     worker: EvalWorker,
@@ -128,6 +133,11 @@ pub struct Doc {
     /// Where the caret's line was drawn last frame (kept still on screen when
     /// the page is laid out again).
     pub pin: Option<crate::page::Pin>,
+    /// The last mouse press on the page (see [`crate::page::press`]).
+    pub press: Option<crate::page::press::Press>,
+    /// While the button is down: the markers shown when it was pressed, and
+    /// the text's revision then.
+    held: Option<(u64, Option<Span>)>,
     /// Where the caret was drawn last frame, in screen coordinates.
     pub caret_screen: Option<egui::Rect>,
     /// The height of the page's view on screen (PageUp and PageDown move by it).
@@ -259,6 +269,7 @@ impl Doc {
             path,
             untitled: 0,
             take_focus: false,
+            caret_moved: false,
             editor: Editor::new(text),
             saved: text.to_string(),
             worker: EvalWorker::new(),
@@ -277,6 +288,8 @@ impl Doc {
             want_x: None,
             caret_side: crate::page::Side::Before,
             pin: None,
+            press: None,
+            held: None,
             caret_screen: None,
             view_height: 0.0,
             maths: Default::default(),
@@ -561,6 +574,24 @@ impl Doc {
         }
     }
 
+    /// Edit mode shows the markers of the caret's line; Preview shows none. The
+    /// page is laid out again only when there is a marker to show or hide.
+    pub fn set_markers(&mut self, on: bool) {
+        self.show.markers = on;
+    }
+
+    /// Keeps the markers on show as they are while the mouse button is `down`,
+    /// so the words do not move under a drag.
+    pub fn hold_markers(&mut self, down: bool) {
+        if !down {
+            self.held = None;
+        } else if self.held.is_none() {
+            let now = self.cache.as_ref().and_then(|c| c.key.reveal);
+            let span = now.map(|(a, b)| Span::new(a, b));
+            self.held = Some((self.editor.revision(), span));
+        }
+    }
+
     /// The evaluator's settings.
     pub fn eval_settings(&self) -> EvalSettings {
         self.eval_settings
@@ -669,6 +700,12 @@ impl Doc {
         self.background.as_deref()
     }
 
+    /// The page of the current text at the last page size.
+    pub(crate) fn page_again(&mut self) -> Arc<PageCache> {
+        let (w, s, m) = self.last_layout;
+        self.page(w, s, m)
+    }
+
     /// The problems of the current text (laid out at the last page size when
     /// the page is not built yet).
     pub fn problems(&mut self) -> Vec<Problem> {
@@ -719,6 +756,14 @@ impl Doc {
 
     /// The laid-out page for a window width, rebuilt only when something changed.
     pub fn page(&mut self, width: f32, size: f32, mode: Mode) -> Arc<PageCache> {
+        let reveal = self.show.markers.then(|| self.parsed()).and_then(|d| {
+            let (text, caret) = (self.editor.text(), self.editor.caret());
+            crate::page::markers::revealed(&d, text, caret)
+        });
+        let reveal = match self.held {
+            Some((rev, held)) if self.show.markers && rev == self.editor.revision() => held,
+            _ => reveal,
+        };
         let key = CacheKey {
             revision: self.editor.revision(),
             eval_id: self.eval_id,
@@ -728,6 +773,7 @@ impl Doc {
             limits: self.integral_limits,
             quiet: self.quiet_range(),
             title: caret_in_title(self.editor.text(), self.editor.caret()),
+            reveal: reveal.map(|r| (r.start, r.end)),
             show: self.show_version,
             proof: self.proof_id,
         };
@@ -760,6 +806,7 @@ impl Doc {
         let background = self.background.clone();
         let mut show = self.show.clone();
         show.editing_title = key.title;
+        show.reveal = reveal;
         let show = &show;
         let base = self.path.as_deref().and_then(Path::parent);
         let proof = self.proof.clone();

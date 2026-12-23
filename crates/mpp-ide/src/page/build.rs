@@ -18,7 +18,7 @@ use crate::diagnostics::rich::{from_message, Rich, Seg};
 use super::flow::{display_name, flow, flow_center, flow_text, glyph_for, text_width, Cx, Style};
 use super::paper::{entry_text, italic_body, ExtraRefs, PaperInfo};
 use super::{
-    BlockTag, Canvas, Link, LinkTarget, Page, PageLink, PlacedBlock, ShowState, StepToggle,
+    markers, BlockTag, Canvas, Link, LinkTarget, Page, PageLink, PlacedBlock, ShowState, StepToggle,
 };
 
 /// Everything the page builder reads.
@@ -65,6 +65,7 @@ pub fn build_page(input: &PageInput<'_>) -> Page {
         theme: input.theme,
         slot_labels: input.slot_labels,
         paper: Some(&paper),
+        reveal: input.show.reveal,
     };
     let mut page = Page {
         width: col,
@@ -154,6 +155,7 @@ pub fn build_page(input: &PageInput<'_>) -> Page {
     }
     page.height = (end_y - gap + gap * 3.0).max(input.size * 4.0);
     page.chars.sort_by_key(|c| c.start);
+    page.marks.sort_by_key(|m| m.span.start);
     page.stops.sort_by(|a, b| {
         a.offset
             .cmp(&b.offset)
@@ -319,7 +321,8 @@ fn prose_key(input: &PageInput<'_>, b: &Block, x0: f32, w: f32) -> Option<String
         BlockKind::Let(l) => &l.content,
         _ => return None,
     };
-    if !plain(content) {
+    // The caret's line shows its markers: laid out afresh.
+    if !plain(content) || markers::shows(input.show.reveal, b.span) {
         return None;
     }
     let text = input.src.get(b.span.start..b.span.end)?;
@@ -611,6 +614,7 @@ fn place_comment(
             theme: muted,
             slot_labels: cx.slot_labels,
             paper: cx.paper,
+            reveal: cx.reveal,
         };
         let prev = cx.paper.map(|p| p.set_in_comment(true));
         let inner_gap = gap * 0.6;
@@ -829,6 +833,8 @@ fn push_block(
     }));
     page.chips
         .extend(canvas.chips.iter().map(|r| r.translate(shift)));
+    page.marks
+        .extend(canvas.marks.iter().map(|m| m.moved(shift)));
     for s in &canvas.stops {
         page.stops.push(CaretStop {
             x: s.x,
@@ -902,7 +908,7 @@ fn layout_block(
             };
             let st = style(input, FontId::TextBold, scale);
             let h = flow(cx, content, st, x0, 0.0, w, &mut c);
-            if c.stops.is_empty() {
+            let h = if c.stops.is_empty() {
                 // An empty heading (`#` just typed) is still a line the caret is on.
                 let h = h.max(st.size * 1.5);
                 c.stops.push(CaretStop {
@@ -914,7 +920,9 @@ fn layout_block(
                 h
             } else {
                 h
-            }
+            };
+            markers::heading(input, b, x0, &mut c);
+            h
         }
         BlockKind::Title(t) => layout_title(input, cx, t, b.span.end, x0, w, &mut c),
         BlockKind::References(r) => layout_references(input, cx, b, r, x0, w, &mut c)?,
@@ -1004,6 +1012,8 @@ fn layout_block(
                     };
                     c.merge(&dl, cx0 + shift, y, false);
                     c.chars.extend(cc.chars.iter().copied());
+                    let by = Vec2::new(cx0 + shift, y);
+                    c.marks.extend(cc.marks.iter().map(|m| m.moved(by)));
                     c.chips.extend(
                         cc.chips
                             .iter()
@@ -1070,15 +1080,16 @@ fn layout_block(
             y
         }
         BlockKind::Rule => {
-            c.items.push(Primitive::Rule {
-                rect: rrect(x0, size * 0.4, w, 1.0),
-                color: input.theme.rule,
-            });
             c.stops.push(CaretStop {
                 x: x0,
                 top: 0.0,
                 bottom: size,
                 offset: b.span.start,
+            });
+            let used = markers::rule(input, b, x0, &mut c);
+            c.items.push(Primitive::Rule {
+                rect: rrect(x0 + used, size * 0.4, w - used, 1.0),
+                color: input.theme.rule,
             });
             tag = BlockTag::Rule;
             size * 0.8
@@ -1553,7 +1564,11 @@ fn layout_list(
     let indent = size * 1.6;
     let mut y = y0;
     for (i, item) in list.items.iter().enumerate() {
-        let marker = if list.ordered {
+        let source = markers::item_marker(input, item.span);
+        let marker = if source.is_some() {
+            // Drawn below, as the file has it.
+            String::new()
+        } else if list.ordered {
             format!("{}.", item.number.unwrap_or(i as u32 + 1))
         } else {
             "\u{2022}".to_string()
@@ -1589,6 +1604,10 @@ fn layout_list(
                     offset: end,
                 });
             }
+        }
+        if let Some(source) = source {
+            let right = x0 + indent - size * 0.4;
+            markers::list_item(input, source, right, stops_before, c);
         }
         y += h;
         for child in &item.children {
@@ -1738,6 +1757,14 @@ fn layout_display(
         w,
         c,
     );
+    let rows = text.contains("\\\\");
+    let row_ends = if rows {
+        (pad + fs * 0.95, top + dl.total_height() - fs * 0.3)
+    } else {
+        (top + dl.height, top + dl.height)
+    };
+    let ink = x0 + ink_right(&dl);
+    markers::display(input, b, m, (x0, w), row_ends, ink, c);
     let mut y = pad + above + below + size * 0.35 + answer_rows;
     for note in &extras.notes {
         y += layout_note(input, note, x0, y, w, c);
@@ -2225,13 +2252,15 @@ fn extras_for(br: &BlockResult, m: &DisplayMath, show: &ShowState, delta: isize)
                 if let (true, Some(a)) = (decimal, &approx) {
                     ex.results.push(LineResult {
                         relation: Some(RelOp::Approx),
-                        ..LineResult::filled(i, a.clone())
+                        ..LineResult::ghost(i, a.clone())
                     });
                 } else if let Some(l) = &latex {
-                    let mut r = LineResult::filled(i, l.clone());
+                    // Shown, not in the file: a sign in place of the typed one
+                    // has the answer's colour too.
+                    let mut r = LineResult::ghost(i, l.clone());
                     if let (Some(t), Some(a)) = (&text, &approx) {
                         if t != a {
-                            r = LineResult::filled(i, format!("{l} \\approx {a}"));
+                            r = LineResult::ghost(i, format!("{l} \\approx {a}"));
                         }
                     }
                     // An answer that is an equation of its own (`L(x) = 9x − 26`) follows

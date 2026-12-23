@@ -110,7 +110,7 @@ fn esc_inside_a_maths_box_lands_on_a_line_under_it() {
     enter(&mut h);
     press(&mut h, Modifiers::ALT, Key::Equals);
     type_text(&mut h, "g = 9.81");
-    enter(&mut h);
+    press(&mut h, Modifiers::SHIFT, Key::Enter);
     type_text(&mut h, "v = 20");
     assert!(in_math(&h));
     let box_bottom = Seen::of(&h).caret_at.expect("caret").y;

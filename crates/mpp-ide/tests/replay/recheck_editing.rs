@@ -240,7 +240,7 @@ fn a_typed_closing_bracket_on_its_own_line_closes_display_maths() {
     k(&mut h, Key::Enter);
     show(&h, "opened");
     t(&mut h, "z = 4");
-    k(&mut h, Key::Enter);
+    run(&mut h, &[Step::Row], |_, _, _| {});
     show(&h, "row");
     t(&mut h, r"\");
     show(&h, "slash");
@@ -252,6 +252,16 @@ fn a_typed_closing_bracket_on_its_own_line_closes_display_maths() {
     assert!(!in_math(&h), "the words are prose");
     let s = Seen::of(&h);
     assert_eq!(s.text, "$$ z = 4 $$\n\nWords after.");
+    // After Enter the maths is left already: a `\]` typed there is used up.
+    let mut h = super::runner::fresh();
+    t(&mut h, r"\[");
+    k(&mut h, Key::Enter);
+    t(&mut h, "z = 4");
+    k(&mut h, Key::Enter);
+    t(&mut h, r"\]");
+    assert_eq!(Seen::of(&h).text, "$$ z = 4 $$\n\n");
+    t(&mut h, "Words after.");
+    assert_eq!(Seen::of(&h).text, "$$ z = 4 $$\n\nWords after.");
 }
 
 /// T12: `\frac{}{}` typed in full puts the caret in its first empty box, and

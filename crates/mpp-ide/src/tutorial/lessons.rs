@@ -49,7 +49,7 @@ You can type a formula the LaTeX way or the code way. Both give the same typeset
 
 $$ \frac{1}{2} + \frac{1}{3} = ? $$
 
-**Getting out of a box.** Tab goes to the next box and then out. Right arrow at the end of a box leaves one level. A space or an operator after an exponent leaves it. Esc leaves the formula. Enter starts a new maths line.
+**Getting out of a box.** Tab goes to the next box and then out. Right arrow at the end of a box leaves one level. A space or an operator after an exponent leaves it. Enter, Esc or the Down arrow leaves the formula for the line under it. Shift+Enter starts a new maths line.
 
 Type `\` in maths for a list of every symbol and template. Ctrl+Space opens the full Insert menu.
 

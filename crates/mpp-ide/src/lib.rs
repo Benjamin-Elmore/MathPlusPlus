@@ -36,6 +36,7 @@ pub mod settings;
 pub mod suggest;
 pub mod tabs;
 pub mod theme;
+pub mod toolbar;
 pub mod tutorial;
 pub mod typeset;
 pub mod view;

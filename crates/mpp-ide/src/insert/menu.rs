@@ -401,7 +401,16 @@ fn option(ui: &Ui, r: &egui::Response, t: &Template, selected: bool, active: &mu
     }
 }
 
-/// One list row: the typeset picture, then the name.
+/// The key that does the same as a row, shown at its right.
+fn key_of(id: &str) -> Option<&'static str> {
+    match id {
+        crate::page::mode::MATHS_LINE => Some(crate::toolbar::KEY_MATHS),
+        "text.heading" => Some(crate::toolbar::KEY_HEADINGS[0]),
+        _ => None,
+    }
+}
+
+/// One list row: the typeset picture, the name, then its key if it has one.
 fn row(ui: &mut Ui, t: &Template, selected: bool, theme: Theme, mode: Mode) -> egui::Response {
     let dl = typeset::layout(&t.icon, ICON_SIZE, theme);
     let h = (dl.total_height() + 8.0).max(28.0);
@@ -443,6 +452,15 @@ fn row(ui: &mut Ui, t: &Template, selected: bool, theme: Theme, mode: Mode) -> e
         egui::FontId::proportional(NAME_SIZE),
         c32(theme.text),
     );
+    if let Some(key) = key_of(&t.id) {
+        ui.painter().text(
+            Pos2::new(rect.right() - 8.0, rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            key,
+            theme::sans(13.0),
+            c32(theme.muted),
+        );
+    }
     resp
 }
 

@@ -11,6 +11,7 @@ use crate::explorer;
 use crate::files::Recent;
 use crate::insert::{InsertSettings, InsertUi};
 use crate::layout::{BODY_SIZE, MAX_SIZE, MIN_SIZE};
+use crate::page::ViewMode;
 use crate::sample::WELCOME;
 use crate::theme::{self, Mode, ThemeChoice};
 use crate::view::CompletionState;
@@ -24,6 +25,8 @@ const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 const ZOOM_IN_PLUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Plus);
 const ZOOM_RESET: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Num0);
+/// Switches between Edit and Preview.
+const VIEW_MODE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 /// Shows or hides the Problems tile.
 const PROBLEMS: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::M);
@@ -36,6 +39,8 @@ pub struct IdeApp {
     pub theme_choice: ThemeChoice,
     /// The mode drawn this frame: the choice resolved against the system theme.
     pub mode: Mode,
+    /// Edit or Preview, for every file (remembered between runs).
+    pub view_mode: ViewMode,
     pub size: f32,
     pub copy_format: CopyFormat,
     /// The read-only raw text pop-out. Off at every start and never saved.
@@ -57,6 +62,8 @@ pub struct IdeApp {
     pub problems: crate::problems::ProblemsView,
     /// View → Comments: notes shown in the equation view (remembered per user).
     pub show_comments: bool,
+    /// View → Toolbar (remembered per user).
+    pub show_toolbar: bool,
     /// File → Export…
     pub export: crate::export::ExportDialog,
     /// The proof agent panel, Settings → Proof agent and the Lean alignment view.
@@ -81,6 +88,7 @@ impl IdeApp {
             active: 0,
             theme_choice: ThemeChoice::default(),
             mode: Mode::Light,
+            view_mode: ViewMode::default(),
             size: BODY_SIZE,
             copy_format: CopyFormat::Unicode,
             show_file_text: false,
@@ -96,6 +104,7 @@ impl IdeApp {
             diag: Default::default(),
             problems: Default::default(),
             show_comments: true,
+            show_toolbar: true,
             export: Default::default(),
             proof: Default::default(),
             last_screen: None,
@@ -114,6 +123,14 @@ impl IdeApp {
     pub fn set_theme_choice(&mut self, choice: ThemeChoice) {
         self.theme_choice = choice;
         self.mode = choice.resolve(self.system_theme);
+    }
+
+    /// Shows the page in Edit or Preview, and says so to a screen reader.
+    pub fn set_view_mode(&mut self, view: ViewMode) {
+        if self.view_mode != view {
+            self.view_mode = view;
+            self.say_politely(view.label());
+        }
     }
 
     /// Reads settings and the recent files from storage.
@@ -403,6 +420,11 @@ impl IdeApp {
         if ctx.input_mut(|i| i.consume_shortcut(&PROBLEMS)) {
             self.problems_shortcut(ctx);
         }
+        // After Ctrl+Shift+E (the explorer): a shortcut without Shift also
+        // matches when Shift is held.
+        if ctx.input_mut(|i| i.consume_shortcut(&VIEW_MODE)) {
+            self.set_view_mode(self.view_mode.other());
+        }
         if (zdelta - 1.0).abs() > 0.001 {
             self.size = (self.size * zdelta).clamp(MIN_SIZE, MAX_SIZE);
         }
@@ -492,6 +514,12 @@ impl IdeApp {
                 if ui.button("Smaller text").clicked() {
                     self.size = (self.size - 1.0).max(MIN_SIZE);
                 }
+                let preview = !self.view_mode.is_edit();
+                let item = egui::Button::selectable(preview, "Preview").shortcut_text("Ctrl+E");
+                if ui.add(item).clicked() {
+                    self.set_view_mode(self.view_mode.other());
+                    ui.close();
+                }
                 ui.separator();
                 self.layout_menu(ui);
                 ui.separator();
@@ -534,6 +562,7 @@ impl IdeApp {
                 ui.checkbox(&mut self.eval_settings.auto_eval, "Auto-evaluate");
                 ui.checkbox(&mut self.eval_settings.show_steps, "Show steps");
                 ui.checkbox(&mut self.show_comments, "Comments");
+                ui.checkbox(&mut self.show_toolbar, "Toolbar");
                 ui.menu_button("Numbers", |ui| {
                     use mpp_core::display::Style;
                     let style = &mut self.eval_settings.number_format.style;
@@ -548,6 +577,16 @@ impl IdeApp {
             if crate::insert::menu::insert_button(ui).clicked() {
                 self.insert.menu.open_at(None);
             }
+            let right = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(right, |ui| {
+                if let Some(view) = crate::page::view_mode::switch(ui, self.view_mode) {
+                    self.set_view_mode(view);
+                    // The person goes on typing where they were.
+                    if let Some(doc) = self.doc_mut() {
+                        doc.take_focus = true;
+                    }
+                }
+            });
         });
     }
 
@@ -558,6 +597,7 @@ impl IdeApp {
         for d in &mut self.docs {
             d.set_eval_settings(s);
             d.set_show_comments(notes);
+            d.set_markers(self.view_mode.is_edit());
         }
     }
 
@@ -578,6 +618,7 @@ impl IdeApp {
         self.hints_in();
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        self.toolbar_ui(ui);
         self.status_ui(ui);
         self.side_ui(ui);
 
@@ -632,8 +673,9 @@ impl IdeApp {
         for d in &self.docs {
             (d.id, &d.path, d.untitled, d.is_dirty()).hash(&mut h);
         }
-        self.active.hash(&mut h);
+        (self.active, self.toolbar_state()).hash(&mut h);
         (self.ws.side_visible, self.ws.side_view).hash(&mut h);
+        self.view_mode.hash(&mut h);
         (self.ws.quick.open, self.ws.pending_close, &self.message).hash(&mut h);
         (self.ws.tiles.focused, self.ws.tiles.maximised).hash(&mut h);
         if let Some(t) = &self.ws.tiles.tree {

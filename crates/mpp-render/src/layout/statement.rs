@@ -9,7 +9,7 @@ use super::boxes::{LBox, Placed};
 use super::engine::{Atom, Engine};
 use super::style::{Class, Style};
 use super::{parse_result, LineResult, MathStyle, ResultKind, ResultValue};
-use crate::display::{HitKind, NodePath};
+use crate::display::{Color, HitKind, NodePath};
 use crate::font::FontId;
 
 /// The top-level nodes of a line in source order; a node path's second index
@@ -190,7 +190,7 @@ fn layout_line(
                 };
                 match result {
                     Some(r) => {
-                        atoms.push(e.rel(r.relation.unwrap_or(own), st));
+                        atoms.push(query_rel(e, r, own, st));
                         atoms.push(result_atom(e, r, index, line, st));
                     }
                     None => {
@@ -209,7 +209,7 @@ fn layout_line(
             };
             match result {
                 Some(r) => {
-                    atoms.push(e.rel(r.relation.unwrap_or(own), st));
+                    atoms.push(query_rel(e, r, own, st));
                     atoms.push(result_atom(e, r, index, line, st));
                 }
                 None => {
@@ -247,7 +247,8 @@ fn layout_line(
                 _ => atoms.push(e.atom(n, st, &p, None)),
             }
             if let Some(r) = result {
-                atoms.push(e.rel(r.relation.unwrap_or(RelOp::Eq), st));
+                // Nobody typed this sign: it belongs to the result.
+                atoms.push(shown_rel(e, r, r.relation.unwrap_or(RelOp::Eq), st));
                 atoms.push(result_atom(e, r, index, line, st));
             }
         }
@@ -307,16 +308,42 @@ fn layout_line(
     LaidLine { b, align }
 }
 
+/// The colour of a result and of a sign shown with it.
+fn result_color(e: &Engine<'_>, r: &LineResult) -> Color {
+    match r.kind {
+        ResultKind::Filled => e.opts.theme.result,
+        ResultKind::Ghost => e.opts.theme.auto_result,
+    }
+}
+
+/// A relation the text does not have. Before a ghost result it has that
+/// result's colour, so it never looks typed; on paper it is ink.
+fn shown_rel(e: &mut Engine<'_>, r: &LineResult, op: RelOp, st: Style) -> Atom {
+    let saved = e.color;
+    if r.kind == ResultKind::Ghost {
+        e.color = result_color(e, r);
+    }
+    let a = e.rel(op, st);
+    e.color = saved;
+    a
+}
+
+/// The relation before a query's answer: the typed one (`own`) in ink, or the
+/// one the result puts in its place (see [`shown_rel`]).
+fn query_rel(e: &mut Engine<'_>, r: &LineResult, own: RelOp, st: Style) -> Atom {
+    match r.relation {
+        Some(op) if op != own => shown_rel(e, r, op, st),
+        _ => e.rel(own, st),
+    }
+}
+
 fn result_atom(e: &mut Engine<'_>, r: &LineResult, index: usize, line: &Line, st: Style) -> Atom {
     let node = match &r.value {
         ResultValue::Node(n) => n.clone(),
         ResultValue::Latex(s) => parse_result(s),
     };
     let saved = (e.color, e.hits);
-    e.color = match r.kind {
-        ResultKind::Filled => e.opts.theme.result,
-        ResultKind::Ghost => e.opts.theme.auto_result,
-    };
+    e.color = result_color(e, r);
     e.hits = false;
     let mut a = e.atom(&node, st, &NodePath::default(), None);
     (e.color, e.hits) = saved;

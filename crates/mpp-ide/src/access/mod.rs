@@ -45,8 +45,15 @@ pub fn take_marker_clicks(ctx: &egui::Context) -> Vec<usize> {
 
 /// Gives every formula that is on screen a screen-reader node: a maths block
 /// over its box, and an inline `$…$` over its chip; and every ∑ marker a
-/// button. `origin` is where the page starts on screen.
-pub fn annotate(ui: &Ui, doc: &Doc, pc: &PageCache, origin: Pos2, size: f32) {
+/// button (Preview has no markers). `origin` is where the page starts on screen.
+pub fn annotate(
+    ui: &Ui,
+    doc: &Doc,
+    pc: &PageCache,
+    origin: Pos2,
+    size: f32,
+    view: crate::page::ViewMode,
+) {
     let page = &pc.page;
     let text = doc.editor.text();
     let clip = ui.clip_rect();
@@ -77,6 +84,10 @@ pub fn annotate(ui: &Ui, doc: &Doc, pc: &PageCache, origin: Pos2, size: f32) {
             node(ui, rect, *span, answers::inline_label(doc, pc, *span));
         }
     }
+    if !view.is_edit() {
+        return;
+    }
+    annotate_removes(ui, page, off, size);
     for band in crate::page::mode::bands(page, size) {
         let rect = band.marker.translate(off);
         if !rect.intersects(clip) {
@@ -86,30 +97,53 @@ pub fn annotate(ui: &Ui, doc: &Doc, pc: &PageCache, origin: Pos2, size: f32) {
         // marker is the page's own), the screen reader gets a button inside
         // the page, beside the maths it switches (R17).
         let id = ui.scope_id().with(("maths-marker", band.start));
-        let _ = ui.interact(rect, id, Sense::hover());
-        ui.ctx().accesskit_node_builder(id, |n| {
-            n.set_role(Role::Button);
-            n.set_label(MARKER_LABEL);
-            n.set_bounds(accesskit::Rect {
-                x0: rect.min.x.into(),
-                y0: rect.min.y.into(),
-                x1: rect.max.x.into(),
-                y1: rect.max.y.into(),
-            });
-            n.add_action(accesskit::Action::Click);
-        });
-        let clicked = ui.input(|i| {
-            i.accesskit_action_requests(id, accesskit::Action::Click)
-                .next()
-                .is_some()
-        });
-        if clicked {
+        if hidden_button(ui, rect, id, MARKER_LABEL) {
             ui.ctx().data_mut(|d| {
                 d.get_temp_mut_or_default::<Vec<usize>>(Id::unique(MARKER_CLICKS))
                     .push(band.at);
             });
         }
     }
+}
+
+/// Gives the × of every maths block on screen a button, as the ∑ markers have.
+fn annotate_removes(ui: &Ui, page: &crate::page::Page, off: egui::Vec2, size: f32) {
+    use crate::page::remove;
+    for b in remove::buttons(page, size) {
+        let rect = b.rect.translate(off);
+        if !rect.intersects(ui.clip_rect()) {
+            continue;
+        }
+        let id = ui.scope_id().with(("maths-remove", b.block.start));
+        if hidden_button(ui, rect, id, remove::LABEL) {
+            ui.ctx().data_mut(|d| {
+                d.get_temp_mut_or_default::<Vec<std::ops::Range<usize>>>(remove::clicks_id())
+                    .push(b.block);
+            });
+        }
+    }
+}
+
+/// A button only a screen reader has, over something the page paints and
+/// handles the pointer of itself. True when it was pressed this frame.
+fn hidden_button(ui: &Ui, rect: Rect, id: Id, label: &str) -> bool {
+    let _ = ui.interact(rect, id, Sense::hover());
+    ui.ctx().accesskit_node_builder(id, |n| {
+        n.set_role(Role::Button);
+        n.set_label(label);
+        n.set_bounds(accesskit::Rect {
+            x0: rect.min.x.into(),
+            y0: rect.min.y.into(),
+            x1: rect.max.x.into(),
+            y1: rect.max.y.into(),
+        });
+        n.add_action(accesskit::Action::Click);
+    });
+    ui.input(|i| {
+        i.accesskit_action_requests(id, accesskit::Action::Click)
+            .next()
+            .is_some()
+    })
 }
 
 fn node(ui: &Ui, rect: Rect, span: mpp_syntax::Span, said: Option<String>) {
