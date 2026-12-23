@@ -2252,13 +2252,15 @@ fn extras_for(br: &BlockResult, m: &DisplayMath, show: &ShowState, delta: isize)
                 if let (true, Some(a)) = (decimal, &approx) {
                     ex.results.push(LineResult {
                         relation: Some(RelOp::Approx),
-                        ..LineResult::filled(i, a.clone())
+                        ..LineResult::ghost(i, a.clone())
                     });
                 } else if let Some(l) = &latex {
-                    let mut r = LineResult::filled(i, l.clone());
+                    // Shown, not in the file: a sign in place of the typed one
+                    // has the answer's colour too.
+                    let mut r = LineResult::ghost(i, l.clone());
                     if let (Some(t), Some(a)) = (&text, &approx) {
                         if t != a {
-                            r = LineResult::filled(i, format!("{l} \\approx {a}"));
+                            r = LineResult::ghost(i, format!("{l} \\approx {a}"));
                         }
                     }
                     // An answer that is an equation of its own (`L(x) = 9x − 26`) follows
