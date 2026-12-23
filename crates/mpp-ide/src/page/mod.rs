@@ -12,10 +12,12 @@ pub(crate) mod build;
 pub mod caret_path;
 mod flow;
 mod lines;
+pub mod markers;
 mod mathcache;
 pub mod mode;
 pub mod paper;
 pub mod pin;
+pub mod press;
 pub mod view_mode;
 
 use egui::{Pos2, Rect, Vec2};
@@ -71,6 +73,11 @@ pub struct ShowState {
     /// The caret is in the title block: its empty fields show grey labels
     /// ("Author", "Date") to type into; otherwise they take no space.
     pub editing_title: bool,
+    /// Edit mode: the caret's line shows its markers (see [`markers`]).
+    pub markers: bool,
+    /// The part of the file whose markers show now (worked out from the caret
+    /// for each layout).
+    pub reveal: Option<Span>,
 }
 
 impl ShowState {
@@ -204,6 +211,8 @@ pub struct Page {
     /// The box of every inline `$…$` maths in prose (its tinted chip), in page
     /// coordinates.
     pub chips: Vec<Rect>,
+    /// The markers shown on the caret's line, by offset, in page coordinates.
+    pub marks: Vec<markers::Mark>,
 }
 
 /// Drawing primitives and boxes being collected for one block.
@@ -222,6 +231,8 @@ pub struct Canvas {
     pub links: Vec<PageLink>,
     /// Boxes of inline maths (block-local).
     pub chips: Vec<Rect>,
+    /// Markers of the caret's line (block-local).
+    pub marks: Vec<markers::Mark>,
 }
 
 impl Canvas {

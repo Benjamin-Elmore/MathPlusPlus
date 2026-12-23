@@ -12,6 +12,7 @@ pub mod comment;
 pub mod convert;
 mod exits;
 pub mod forms;
+mod markers;
 pub mod mathline;
 mod rules;
 pub mod select;

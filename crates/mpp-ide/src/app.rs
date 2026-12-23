@@ -593,6 +593,7 @@ impl IdeApp {
         for d in &mut self.docs {
             d.set_eval_settings(s);
             d.set_show_comments(notes);
+            d.set_markers(self.view_mode.is_edit());
         }
     }
 

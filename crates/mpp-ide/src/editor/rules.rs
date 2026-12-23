@@ -16,7 +16,7 @@ fn line_bounds(text: &str, at: usize) -> (usize, usize) {
 }
 
 /// True when `at` is inside a fenced code block (an odd number of fences before it).
-fn in_fence(text: &str, at: usize) -> bool {
+pub(super) fn in_fence(text: &str, at: usize) -> bool {
     text[..at]
         .lines()
         .filter(|l| l.trim_start().starts_with("```"))
@@ -32,7 +32,7 @@ fn in_display(text: &str, at: usize) -> bool {
 
 /// A list marker at the start of a line: (indent length, the next item's marker,
 /// start of the item text in the line).
-fn list_marker(line: &str) -> Option<(usize, String, usize)> {
+pub(super) fn list_marker(line: &str) -> Option<(usize, String, usize)> {
     let t = line.trim_start_matches([' ', '\t']);
     let indent = line.len() - t.len();
     let b = t.as_bytes();
@@ -52,7 +52,7 @@ fn list_marker(line: &str) -> Option<(usize, String, usize)> {
 }
 
 /// The length of the `#`s and the spaces after them at the start of `line`.
-fn heading_prefix(line: &str) -> usize {
+pub(super) fn heading_prefix(line: &str) -> usize {
     let hashes = line.bytes().take_while(|&b| b == b'#').count();
     if hashes == 0 || hashes > 6 {
         return 0;

@@ -7,6 +7,7 @@ use mpp_syntax::Span;
 
 use std::rc::Rc;
 
+use super::markers::{shows, Mark, Pair};
 use super::paper::PaperInfo;
 use super::{Canvas, Link, LinkTarget, PageLink};
 
@@ -26,6 +27,8 @@ pub struct Cx<'a> {
     pub slot_labels: &'a [(usize, String)],
     /// Citations, footnotes and equation labels of the document.
     pub paper: Option<&'a PaperInfo>,
+    /// The part of the file whose markers are drawn (see [`super::markers`]).
+    pub reveal: Option<Span>,
 }
 
 #[derive(Debug)]
@@ -42,6 +45,8 @@ enum Atom {
         /// Raised above the baseline (a footnote mark).
         rise: f32,
         link: Option<Rc<Link>>,
+        /// A marker character: where it is in the file, and its pair.
+        mark: Option<(Span, Pair)>,
     },
     Space {
         adv: f32,
@@ -144,6 +149,7 @@ fn push_text_link(
             end,
             rise,
             link: link.clone(),
+            mark: None,
         });
     }
     if hidden > 0 {
@@ -158,6 +164,58 @@ fn push_text_link(
         let at = Span::point(span.end);
         push_text_link(out, &note, muted, at, false, rise, None);
     }
+}
+
+/// The marker `span` of `pair`, when the line it is on is revealed. Next to
+/// maths (`beside`) the maths' own stops mark the inner end.
+fn push_mark(cx: &Cx<'_>, out: &mut Vec<Atom>, size: f32, pair: Pair, first: bool, beside: bool) {
+    let span = if first { pair.0 } else { pair.1 };
+    let style = Style {
+        font: FontId::Text,
+        size,
+        color: cx.theme.placeholder_label,
+    };
+    let from = out.len();
+    let text = cx.src.get(span.start..span.end).unwrap_or("");
+    push_text(out, text, style, span, true);
+    let n = out.len();
+    for (i, atom) in out[from..].iter_mut().enumerate() {
+        if let Atom::Ch {
+            start, end, mark, ..
+        } = atom
+        {
+            if let (Some(a), Some(b)) = (*start, *end) {
+                *mark = Some((Span::new(a, b), pair));
+            }
+            if beside && first && from + i + 1 == n {
+                *end = None;
+            }
+            if beside && !first && i == 0 {
+                *start = None;
+            }
+        }
+    }
+}
+
+/// The two markers round `inner` of the emphasis or maths at `outer`, when they
+/// are to be shown.
+fn pair_round(cx: &Cx<'_>, outer: Span, inner: Option<Span>) -> Option<Pair> {
+    let inner = inner?;
+    let pair = (
+        Span::new(outer.start, inner.start),
+        Span::new(inner.end, outer.end),
+    );
+    let marker = |s: Span| {
+        cx.src
+            .get(s.start..s.end)
+            .is_some_and(|t| matches!(t, "*" | "**" | "$" | "\\(" | "\\)"))
+    };
+    (shows(cx.reveal, outer) && marker(pair.0) && marker(pair.1)).then_some(pair)
+}
+
+/// From the start of the first inline to the end of the last.
+fn extent(items: &[Inline]) -> Option<Span> {
+    Some(Span::new(items.first()?.span.start, items.last()?.span.end))
 }
 
 /// Most characters of one run of prose laid out on the page.
@@ -196,16 +254,43 @@ fn collect(cx: &Cx<'_>, inlines: &[Inline], style: Style, out: &mut Vec<Atom>) {
                     font: italic(style.font),
                     ..style
                 };
+                let pair = pair_round(cx, inl.span, extent(inner));
+                if let Some(p) = pair {
+                    push_mark(cx, out, style.size, p, true, false);
+                }
                 collect(cx, inner, s, out);
+                if let Some(p) = pair {
+                    push_mark(cx, out, style.size, p, false, false);
+                }
             }
             InlineKind::Strong(inner) => {
                 let s = Style {
                     font: bold(style.font),
                     ..style
                 };
+                let pair = pair_round(cx, inl.span, extent(inner));
+                if let Some(p) = pair {
+                    push_mark(cx, out, style.size, p, true, false);
+                }
                 collect(cx, inner, s, out);
+                if let Some(p) = pair {
+                    push_mark(cx, out, style.size, p, false, false);
+                }
             }
-            InlineKind::Math(m) => out.push(math_atom(cx, &m.ast, m.raw, style.size)),
+            InlineKind::Math(m) => {
+                let mut atom = math_atom(cx, &m.ast, m.raw, style.size);
+                match pair_round(cx, inl.span, Some(m.raw)) {
+                    Some(p) => {
+                        if let Atom::Math { after, .. } = &mut atom {
+                            *after = None;
+                        }
+                        push_mark(cx, out, style.size, p, true, true);
+                        out.push(atom);
+                        push_mark(cx, out, style.size, p, false, true);
+                    }
+                    None => out.push(atom),
+                }
+            }
             InlineKind::Code(c) => {
                 let s = Style {
                     color: cx.theme.muted,
@@ -529,19 +614,32 @@ fn flow_atoms(
                     end,
                     rise,
                     link,
+                    mark,
                 } => {
-                    if let (Some(a), Some(b)) = (start, end) {
-                        canvas.chars.push(Span::new(*a, *b));
+                    if let Some((span, pair)) = mark {
+                        canvas.chars.push(*span);
+                        canvas.marks.push(Mark {
+                            span: *span,
+                            ch: *ch,
+                            at: egui::pos2(x, baseline),
+                            size: *s,
+                            color: *color,
+                            pair: Some(*pair),
+                        });
+                    } else {
+                        if let (Some(a), Some(b)) = (start, end) {
+                            canvas.chars.push(Span::new(*a, *b));
+                        }
+                        canvas.items.push(Primitive::Glyph {
+                            font: *font,
+                            glyph: *glyph,
+                            ch: *ch,
+                            x,
+                            y: baseline - rise,
+                            size: *s,
+                            color: *color,
+                        });
                     }
-                    canvas.items.push(Primitive::Glyph {
-                        font: *font,
-                        glyph: *glyph,
-                        ch: *ch,
-                        x,
-                        y: baseline - rise,
-                        size: *s,
-                        color: *color,
-                    });
                     if let Some(link) = link {
                         add_link(canvas, link, x, top - rise, x + adv, bottom - rise);
                     }
@@ -655,6 +753,7 @@ mod tests {
             theme: Theme::LIGHT,
             slot_labels: &[],
             paper: None,
+            reveal: None,
         };
         let style = Style {
             font: FontId::Text,
@@ -695,6 +794,7 @@ mod tests {
             theme: Theme::LIGHT,
             slot_labels: &[],
             paper: None,
+            reveal: None,
         };
         let style = Style {
             font: FontId::Text,

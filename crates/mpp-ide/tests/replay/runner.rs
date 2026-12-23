@@ -127,6 +127,9 @@ pub struct Seen {
     pub visible: Vec<String>,
     /// Every answer on the page (what a click copies).
     pub answers: Vec<String>,
+    /// The markers drawn, and whether the page is in Edit mode.
+    pub marks: Vec<Span>,
+    pub edit: bool,
     /// The page drawn is of the text in the editor (not one frame behind).
     pub drawn_now: bool,
     /// The status bar says "Working…".
@@ -161,6 +164,8 @@ impl Seen {
                 .collect(),
             visible: pc.page.blocks.iter().map(|b| b.dl.text()).collect(),
             answers: answers(h),
+            marks: pc.page.marks.iter().map(|m| m.span).collect(),
+            edit: st.view_mode.is_edit(),
             drawn_now: pc.revision() == doc.editor.revision(),
             working: h.query_all_by_label_contains("Working").next().is_some(),
             bands: mode::bands(&pc.page, st.size).len(),
@@ -325,6 +330,16 @@ impl Watch {
 
     /// Checks one frame.
     pub fn frame(&mut self, step: &Step, kind: FrameKind, s: &Seen) {
+        self.frame_any(step, kind, s);
+        assert_eq!(s.lists(), 0, "a list appeared with {:?}", s.text);
+        // Nothing raw is typeset, on any line, in either mode.
+        for v in &s.visible {
+            assert!(!v.contains('$'), "a raw $ on the page of {:?}: {v}", s.text);
+        }
+    }
+
+    /// The rules for any file, lists and half-typed maths included.
+    pub fn frame_any(&mut self, step: &Step, kind: FrameKind, s: &Seen) {
         let at = format!("{step:?} ({kind:?}) with {:?}", s.text);
         // The page drawn is of the text typed: every key shows in its own frame.
         assert!(s.drawn_now, "the page was a frame behind after {at}");
@@ -385,11 +400,34 @@ impl Watch {
             }
             _ => self.above = Some((line, above)),
         }
-        // Never a list, never "Working…", nothing raw on the page.
-        assert_eq!(s.lists(), 0, "a list appeared after {at}");
         assert!(!s.working, "the status bar said Working… after {at}");
-        for v in &s.visible {
-            assert!(!v.contains('$'), "a raw $ on the page after {at}: {v}");
+        // Markers: none in Preview; in Edit only those of the caret's own line
+        // (or its maths block), and only marker characters.
+        assert!(
+            s.edit || s.marks.is_empty(),
+            "a marker in Preview after {at}"
+        );
+        let ls = s.text[..s.caret].rfind('\n').map_or(0, |i| i + 1);
+        let le = s.text[s.caret..]
+            .find('\n')
+            .map_or(s.text.len(), |i| s.caret + i);
+        let block = parse_document(&s.text).blocks.into_iter().find(|b| {
+            matches!(b.kind, BlockKind::DisplayMath(_))
+                && b.span.start <= s.caret
+                && s.caret <= b.span.end
+        });
+        let (lo, hi) = block.map_or((ls, le), |b| (b.span.start, b.span.end));
+        for m in &s.marks {
+            assert!(
+                lo <= m.start && m.end <= hi,
+                "a marker at {m:?} off the caret's line after {at}"
+            );
+            let c = &s.text[m.start..m.end];
+            assert!(
+                c.contains(['#', '*', '$', '-', '.', '\\', '(', ')'])
+                    || c.bytes().all(|b| b.is_ascii_digit()),
+                "{c:?} is no marker, after {at}"
+            );
         }
     }
 }

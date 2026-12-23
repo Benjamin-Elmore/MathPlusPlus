@@ -6,6 +6,8 @@
 
 use std::time::Duration;
 
+use mpp_ide::page::ViewMode;
+
 use super::runner::{app_with, harness, run, Seen, Step};
 
 /// A 200-line worksheet: headings, prose and maths lines with answers.
@@ -24,6 +26,35 @@ fn long_file() -> String {
         i += 1;
     }
     s
+}
+
+/// Up and Down over lines that show their markers (E8c) lay the page out once
+/// a move, as a key does (every other line comes from the layout cache).
+/// Preview, which has nothing to lay out, is printed beside it.
+#[test]
+fn moving_between_lines_costs_no_more_than_a_layout() {
+    for view in [ViewMode::Preview, ViewMode::Edit] {
+        let mut app = app_with(&long_file());
+        app.view_mode = view;
+        let mut h = harness(app);
+        h.run_steps(3);
+        run(&mut h, &[Step::Pause], |_, _, _| {});
+        let mut steps = vec![Step::Key(egui::Key::ArrowUp); 30];
+        steps.extend([Step::Key(egui::Key::ArrowDown); 30]);
+        let r = run(&mut h, &steps, |_, _, s: &Seen| {
+            assert!(s.drawn_now, "a move was drawn a frame late");
+        });
+        let mut ms: Vec<f64> = r
+            .key_frames
+            .iter()
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        let (median, max) = (ms[ms.len() / 2], ms[ms.len() - 1]);
+        println!("E8c timing, 200-line file, debug build, {view:?}: median {median:.1} ms, max {max:.1} ms");
+        // Debug build on a busy machine: a loose bound (see the module note).
+        assert!(median < 80.0, "median {median:.1} ms per move in {view:?}");
+    }
 }
 
 #[test]

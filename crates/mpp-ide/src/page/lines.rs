@@ -135,7 +135,7 @@ impl Page {
     pub fn line_ends(&self, text: &str, offset: usize, side: Side) -> Option<(usize, usize)> {
         let (line, ..) = self.caret_line(text, offset, side)?;
         let stops = self.line_stops(text, line);
-        let lo = stops.iter().map(|s| s.offset).min()?;
+        let lo = self.home(stops.iter().map(|s| s.offset).min()?, offset);
         let hi = stops.iter().map(|s| s.offset).max()?;
         Some((lo, hi))
     }

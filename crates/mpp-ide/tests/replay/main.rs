@@ -8,6 +8,7 @@
 mod basics;
 mod escape;
 mod leave;
+mod markers;
 mod modes;
 mod persona;
 mod persona2;
