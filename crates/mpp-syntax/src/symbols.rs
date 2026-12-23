@@ -122,6 +122,8 @@ pub static SYMBOLS: &[Symbol] = &[
     entry("neq", "≠", "\\neq", Relation),
     entry("ne", "≠", "\\ne", Relation),
     entry("approx", "≈", "\\approx", Relation),
+    // "R about 35.3", as people say it (S-N6).
+    entry("about", "≈", "\\approx", Relation),
     entry("equiv", "≡", "\\equiv", Relation),
     entry("sim", "∼", "\\sim", Relation),
     entry("simeq", "≃", "\\simeq", Relation),
@@ -266,6 +268,7 @@ pub static SYMBOLS: &[Symbol] = &[
     entry("deg", "deg", "\\deg", Function),
     entry("arg", "arg", "\\arg", Function),
     entry("Pr", "Pr", "\\Pr", Function),
+    entry("round", "round", "\\operatorname{round}", Function),
     entry("sgn", "sgn", "\\operatorname{sgn}", Function),
     // Special functions of the calculus toolkits (erf x, the sine and cosine integrals).
     entry("erf", "erf", "\\operatorname{erf}", Function),

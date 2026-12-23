@@ -203,6 +203,24 @@ pub struct Editor {
     auto_frac: Option<u64>,
     /// Closing brackets shown but not written (see [`brackets`]).
     ghosts: Vec<brackets::Ghost>,
+    /// Where a typed `$` just stepped over a maths line's closing `$$`, and the
+    /// revision then: a second `$` typed straight after is the rest of a `$$`.
+    closed_at: Option<(usize, u64)>,
+    /// The fraction a typed `/` just made, while its denominator is typed in.
+    slash: Option<SlashStep>,
+    /// The revision right after a rest turned the caret's line into maths:
+    /// Enter straight after it starts a new line, as it would have without
+    /// the rest (E-N1).
+    rested: Option<u64>,
+}
+
+/// The undo step of a `/` conversion: the text before it (with the `/`) and
+/// where the caret was, after the `/`.
+#[derive(Debug, Clone)]
+struct SlashStep {
+    id: u64,
+    pre: String,
+    at: usize,
 }
 
 impl Editor {
@@ -272,6 +290,7 @@ impl Editor {
             && contiguous
             && !self.word_done;
         self.word_done = false;
+        self.slash = None;
         if !group {
             push_step(
                 &mut self.undo,
@@ -341,14 +360,22 @@ impl Editor {
             // ", " after a word: the space joins the comma's step.
             self.word_done = false;
         }
-        self.record(
-            if typing {
-                EditKind::Typing
-            } else {
-                EditKind::Other
-            },
-            contiguous,
-        );
+        let slash = typing && contiguous && self.in_slash_denominator();
+        if slash {
+            // No step of its own: see `keep_slash_step`.
+            self.redo.clear();
+            self.last_kind = None;
+            self.when = Some(Instant::now());
+        } else {
+            self.record(
+                if typing {
+                    EditKind::Typing
+                } else {
+                    EditKind::Other
+                },
+                contiguous,
+            );
+        }
         self.word_done = typing && s.chars().next_back().is_some_and(ends_word);
         let range = self.selection().unwrap_or(self.caret..self.caret);
         let left = left.filter(|(_, at)| range == (*at..*at));
@@ -360,6 +387,50 @@ impl Editor {
         self.anchor = None;
         self.fixup();
         self.revision += 1;
+        if slash {
+            self.keep_slash_step();
+        }
+    }
+
+    /// A typed `/` just made fraction `id` (its denominator holds the caret):
+    /// typing in the denominator joins the conversion's undo step (T8).
+    pub(super) fn slash_made(&mut self, id: u64) {
+        self.slash = self.undo.last().map(|s| SlashStep {
+            id,
+            pre: s.full().to_string(),
+            at: s.caret,
+        });
+    }
+
+    /// True while the caret is in the denominator of the fraction a `/` made,
+    /// with nothing else edited since.
+    fn in_slash_denominator(&self) -> bool {
+        self.slash
+            .as_ref()
+            .is_some_and(|st| self.box_here(self.caret) == Some((st.id, 1)))
+    }
+
+    /// The undo step of a `/` conversion keeps what was typed as plain text
+    /// after the `/` (`\pi/6`), so the first Ctrl+Z gives back exactly what was
+    /// typed (design rule 3) and not a fraction with an empty denominator.
+    fn keep_slash_step(&mut self) {
+        let Some(st) = &self.slash else {
+            return;
+        };
+        let den = self
+            .session(st.id)
+            .and_then(|s| s.boxes.get(1))
+            .and_then(|b| self.text.get(b.range.clone()))
+            .unwrap_or("");
+        let mut linear = String::with_capacity(st.pre.len() + den.len());
+        linear.push_str(&st.pre[..st.at]);
+        linear.push_str(den);
+        linear.push_str(&st.pre[st.at..]);
+        let caret = st.at + den.len();
+        if let Some(top) = self.undo.last_mut() {
+            top.text = Stored::Full(linear);
+            top.caret = caret;
+        }
     }
 
     /// Text was typed just after template `id` (at `at`), which the caret had
@@ -594,6 +665,28 @@ impl Editor {
             .min_by_key(|s| s.range.len())
     }
 
+    /// True when what is typed next goes into a template (not when Tab just
+    /// left one whose last box ends where the caret is).
+    pub fn in_template(&self) -> bool {
+        self.session_at(self.caret).is_some() && self.left.is_none_or(|(_, at)| at != self.caret)
+    }
+
+    /// Leaves the innermost template holding the caret (Esc): the caret goes
+    /// just after it, and what is typed there stays out of its last box, as
+    /// after Tab. False when the caret is in no template.
+    pub fn leave_template(&mut self) -> bool {
+        let Some(id) = self.session_at(self.caret).map(|s| s.id) else {
+            return false;
+        };
+        self.finalize(id);
+        let Some(end) = self.session(id).map(|s| s.range.end) else {
+            return false;
+        };
+        self.move_caret(end, false);
+        self.left = Some((id, end));
+        true
+    }
+
     fn session_index(&self, id: u64) -> Option<usize> {
         self.sessions.iter().position(|s| s.id == id)
     }
@@ -717,9 +810,9 @@ impl Editor {
         };
         let cur = s.box_at(caret).and_then(|i| s.tab_pos(i));
         let start = s.primary.and_then(|i| s.tab_pos(i));
-        // Boxes before the starting one that still need filling (an integral's
-        // bounds; a sum's index and limits come with defaults).
-        let lead_open = |p: usize| s.tab[..p].iter().any(|&i| s.boxes[i].range.is_empty());
+        // Boxes before the starting one still to visit: empty or holding their
+        // default (an integral's bounds; a sum's index and limits, S6).
+        let lead_open = |p: usize| s.tab[..p].iter().any(|&i| s.boxes[i].untouched(&self.text));
         // Only boxes still to fill are stops: empty, or holding their default.
         let open = |p: &usize| s.boxes[s.tab[*p]].untouched(&self.text);
         let n = s.tab.len();
@@ -746,6 +839,9 @@ impl Editor {
         match next.and_then(|p| s.tab.get(p).copied()) {
             Some(i) => self.focus_box(id, i),
             None => {
+                // A fraction made by a typed `/` was never a box of its own to the
+                // person typing it.
+                let typed = s.linear;
                 self.finalize(id);
                 let target =
                     self.session(id)
@@ -755,6 +851,19 @@ impl Editor {
                     if forward {
                         // Typing now goes after the template, not into its last box.
                         self.left = Some((id, t));
+                    }
+                    // A fraction typed with `/` inside a box of a template (`1/n^2`
+                    // in a sum's term, S6): Tab goes on to the template's next box.
+                    // A template put in from the menu is left into the box around
+                    // it, so typing can go on after it.
+                    let outer = self
+                        .sessions
+                        .iter()
+                        .filter(|o| typed && o.id != id && o.holds(t))
+                        .min_by_key(|o| o.range.len())
+                        .map(|o| o.id);
+                    if let Some(o) = outer {
+                        return self.tab_in(o, t, forward);
                     }
                 }
             }

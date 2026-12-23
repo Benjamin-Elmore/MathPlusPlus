@@ -109,10 +109,19 @@ impl Editor {
     /// new row in display maths, the next item in a list; `soft` (Shift+Enter) is
     /// a plain line break inside the block. One undo step.
     pub fn enter(&mut self, in_math: bool, soft: bool) {
-        if in_math && !soft && self.selection().is_none() {
-            // The new line goes after the structure being typed in, not in its box.
-            self.leave_templates();
+        // `\[` typed at the start of a line opens a maths line (T5).
+        if !in_math && !soft {
+            match self.bracket_enter() {
+                Some(true) => return,
+                Some(false) => {
+                    self.insert_text("\n\n");
+                    return;
+                }
+                None => {}
+            }
         }
+        // The new line goes after the structure being typed in, not in its box.
+        let left = in_math && !soft && self.selection().is_none() && self.leave_templates();
         let at = self.selection().map_or(self.caret, |r| r.start);
         let (ls, le) = line_bounds(&self.text, at);
         let line = self.text[ls..le].to_string();
@@ -121,7 +130,9 @@ impl Editor {
         if soft {
             insert = "\n".into();
         } else if in_math {
-            let row = self.session_at(at).is_none() && in_display(&self.text, at) && !before_blank;
+            let row = (left || self.session_at(at).is_none())
+                && in_display(&self.text, at)
+                && !before_blank;
             insert = if row { " \\\\\n".into() } else { "\n".into() };
         } else if in_fence(&self.text, at) || line.trim_start().starts_with(['|', '>']) {
             insert = "\n".into();
@@ -138,6 +149,56 @@ impl Editor {
             insert = "\n".into();
         }
         self.insert_text(&insert);
+    }
+
+    /// Backspace in maths takes one character, as in any text editor (E1): a
+    /// digit of `20`, not the whole number. What is drawn as one symbol goes
+    /// whole (a command such as `\pi`, an operator such as `:=`), and spaces go
+    /// with the character before them so every press shows. Just after a
+    /// structure's closing braces (`\frac{\pi}{6}`) the last character inside
+    /// goes. False where the page decides instead: just after an opening brace,
+    /// a script mark or the maths' own `$$`.
+    pub fn backspace_maths(&mut self) -> bool {
+        if self.selection().is_some() {
+            return false;
+        }
+        let head = &self.text[..self.caret];
+        let mut end = head.trim_end_matches(' ').len();
+        let closers = head[..end].len() - head[..end].trim_end_matches('}').len();
+        if closers > 0 {
+            // Inside the structure: only its last character, never a space.
+            end -= closers;
+            if head[..end].ends_with([' ', '{']) {
+                return false;
+            }
+        }
+        let body = &head[..end];
+        let Some(last) = body.chars().next_back() else {
+            return false;
+        };
+        if matches!(last, '{' | '}' | '$' | '\n' | '\\' | '^' | '_' | '&') {
+            return false;
+        }
+        let mut start = end - last.len_utf8();
+        if last.is_ascii_alphabetic() {
+            let name = body.len()
+                - body
+                    .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                    .len();
+            let before = &body[..end - name];
+            let slashes = before.len() - before.trim_end_matches('\\').len();
+            if slashes % 2 == 1 {
+                start = end - name - 1;
+            }
+        }
+        for op in [":=", "<=", ">=", "!=", "->", "=="] {
+            if body.ends_with(op) {
+                start = end - op.len();
+            }
+        }
+        let to = if closers > 0 { end } else { self.caret };
+        self.delete_range(start..to);
+        true
     }
 
     /// Backspace at the start of a block in prose: joins it to the block before
@@ -159,6 +220,21 @@ impl Editor {
             return false;
         }
         let head = self.text[..p].trim_end();
+        // An empty line under a maths box (S-N1): the line goes and the caret
+        // goes to the end of the box's last row, in the maths, where it is
+        // drawn. The box's `$$` is never touched.
+        let (_, le) = line_bounds(&self.text, self.caret);
+        if head.ends_with("$$") && head.len() == p && self.text[self.caret..le].trim().is_empty() {
+            let inner = self.text[..p - 2].trim_end_matches(' ').len();
+            let around = super::mathline::display_around(&self.text, p - 1)
+                .filter(|&(o, c)| c == p - 2 && o + 2 <= c);
+            if let Some((o, c)) = around {
+                let to = inner.max((o + 3).min(c));
+                self.delete_range(p..le);
+                self.move_caret(to, false);
+                return true;
+            }
+        }
         let keep = head.ends_with("$$") || head.ends_with("```");
         let from = if keep { p + 1 } else { p };
         if from >= self.caret {
@@ -169,26 +245,70 @@ impl Editor {
     }
 
     /// Called just before a character is typed in prose: a space that completes a
-    /// list marker (`- `, `1. `) is an undo step of its own.
-    pub fn before_type(&mut self, ch: char) {
+    /// list marker (`- `, `1. `) is an undo step of its own. True when `ch` is
+    /// used up.
+    pub fn before_type(&mut self, ch: char) -> bool {
         if ch != ' ' || self.selection().is_some() {
-            return;
+            return false;
         }
-        let (ls, _) = line_bounds(&self.text, self.caret);
+        let (ls, le) = line_bounds(&self.text, self.caret);
         let t = self.text[ls..self.caret].trim_start_matches([' ', '\t']);
-        let marker = matches!(t, "-" | "*")
-            || (t.len() > 1
-                && t.len() <= 10
-                && t.ends_with('.')
-                && t[..t.len() - 1].bytes().all(|b| b.is_ascii_digit()));
-        if marker {
+        let is_marker = |t: &str| {
+            matches!(t, "-" | "*")
+                || (t.len() > 1
+                    && t.len() <= 10
+                    && t.ends_with('.')
+                    && t[..t.len() - 1].bytes().all(|b| b.is_ascii_digit()))
+        };
+        // On a list item, a marker typed again at the start of its text (Enter
+        // already wrote one) is swallowed, so the bullet is not doubled (T9).
+        if self.caret == le && !in_fence(&self.text, ls) {
+            if let Some((_, _, content)) = list_marker(&self.text[ls..le]) {
+                let typed = &self.text[ls + content..self.caret];
+                if is_marker(typed) {
+                    self.delete_range(ls + content..self.caret);
+                    return true;
+                }
+            }
+        }
+        if is_marker(t) {
             self.break_step();
         }
+        false
+    }
+
+    /// The caret left the line starting at `line_start`: an empty list item
+    /// there at the end of the file (left behind by Enter) is removed. True
+    /// when it was.
+    pub fn drop_empty_item(&mut self, line_start: usize) -> bool {
+        if line_start == 0 || line_start > self.text.len() || self.selection().is_some() {
+            return false;
+        }
+        let (ls, le) = line_bounds(&self.text, line_start);
+        if ls != line_start || le != self.text.len() || self.caret >= ls {
+            return false;
+        }
+        let line = &self.text[ls..le];
+        let empty = list_marker(line)
+            .is_some_and(|(_, _, c)| line.get(c..).is_none_or(|r| r.trim().is_empty()));
+        if !empty || in_fence(&self.text, ls) || !self.text[..ls].ends_with('\n') {
+            return false;
+        }
+        self.convert(ls - 1..le, "");
+        true
     }
 
     /// Called just after a character was typed in prose: `#` then a letter at the
     /// start of a line becomes a heading (the editor writes the space).
     pub fn after_type(&mut self, ch: char) {
+        if ch == '=' {
+            if self.text[..self.caret].ends_with(":=") {
+                self.fire_hint(Hint::Defines, crate::hints::DEFINES);
+                return;
+            }
+            self.tail_hint();
+            return;
+        }
         if ch.is_ascii_digit() {
             let at = self.caret - 1;
             let (ls, _) = line_bounds(&self.text, at);
@@ -203,6 +323,10 @@ impl Editor {
                     "A number stays a number. For a list, type 1. and a space.",
                 );
             }
+            return;
+        }
+        if ch == ']' {
+            self.bracket_display();
             return;
         }
         if !ch.is_alphabetic() {

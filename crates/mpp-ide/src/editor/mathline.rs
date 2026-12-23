@@ -22,8 +22,25 @@ pub struct MathsState {
     /// Auto-detect is switched off (it is on by default).
     pub auto_off: bool,
     /// Lines auto-detect has already turned into maths, or that were turned
-    /// back into prose: never turned into maths again by themselves.
-    pub kept: Vec<String>,
+    /// back into prose, with where each started: never turned into maths again
+    /// by themselves. The same text typed again on another line (`R =` asked a
+    /// second time further down, E-F3) is a new line and is turned.
+    pub kept: Vec<(String, usize)>,
+}
+
+impl MathsState {
+    /// True when the line `line` starting at `ls` was already turned (or kept
+    /// as prose) once.
+    pub fn is_kept(&self, line: &str, ls: usize) -> bool {
+        self.kept.iter().any(|(k, at)| k == line && *at == ls)
+    }
+
+    /// Remembers the line `line` starting at `ls` (see [`MathsState::kept`]).
+    pub fn keep(&mut self, line: String, ls: usize) {
+        if !self.is_kept(&line, ls) {
+            self.kept.push((line, ls));
+        }
+    }
 }
 
 /// Where the caret was before a frame's input: auto-detect looks at that line
@@ -154,7 +171,7 @@ const FUNCTIONS: &[&str] = &[
     "log", "ln", "lg", "exp", "sqrt", "abs", "max", "min", "sum", "prod", "int", "lim", "det",
     "gcd", "lcm", "floor", "ceil", "mod", "pi", "inf", "diff", "solve", "frac", "cdot", "times",
     "alpha", "beta", "gamma", "delta", "theta", "lambda", "mu", "sigma", "omega", "phi", "rho",
-    "tau", "epsilon",
+    "tau", "epsilon", "round", "approx", "about",
 ];
 
 /// Names defined in the text (`speed := 5`, `f(x) := …`, `g \equiv 9.81`).
@@ -192,36 +209,61 @@ pub fn defined_names(text: &str) -> Vec<String> {
 /// with `=` or `= ?`, or it is symbols, digits and operators whose words are all
 /// functions or defined names. A line with two or more ordinary words stays prose.
 pub fn reads_as_maths(line: &str, known: &[String]) -> bool {
-    let t = line.trim();
+    // `R == 35.3  # a check`: a coder's comment is not part of the maths.
+    let t = match line.find(" #") {
+        Some(i) if !line.trim_start().starts_with('#') => &line[..i],
+        _ => line,
+    };
+    let t = t.trim();
     if t.is_empty() || t.contains('$') || t.contains('`') || t.contains("[[") {
         return false;
     }
-    let mut ordinary = 0;
+    // Each word, whether it follows a `\`, and the last other character before it.
+    let mut words: Vec<(String, bool, char)> = Vec::new();
     let mut word = String::new();
-    let mut command = false;
     let mut prev = ' ';
-    let flush = |word: &mut String, command: bool, ordinary: &mut usize| {
-        if word.chars().count() >= 2
-            && !command
-            && !FUNCTIONS.contains(&word.as_str())
-            && !known.iter().any(|k| k == word)
-        {
-            *ordinary += 1;
-        }
-        word.clear();
-    };
+    let mut before = ' ';
     for c in t.chars() {
         if c.is_alphabetic() {
             if word.is_empty() {
-                command = prev == '\\';
+                words.push((String::new(), prev == '\\', before));
             }
             word.push(c);
-        } else {
-            flush(&mut word, command, &mut ordinary);
+        } else if !word.is_empty() {
+            if let Some(last) = words.last_mut() {
+                last.0 = std::mem::take(&mut word);
+            }
+        }
+        if !c.is_whitespace() {
+            before = c;
         }
         prev = c;
     }
-    flush(&mut word, command, &mut ordinary);
+    if let Some(last) = words.last_mut().filter(|_| !word.is_empty()) {
+        last.0 = word;
+    }
+    let unit = |w: &str| mpp_syntax::units::is_unit_name(w);
+    let mut ordinary = 0;
+    for (i, (w, command, before)) in words.iter().enumerate() {
+        let after_word = |k: usize| i >= k && matches!(words[i - k].0.as_str(), "in" | "to");
+        // Units after a number, in a unit (`km/h`) or after `in`/`to` (E11):
+        // `R = 3530 cm`, `v in km/h =`.
+        let is_unit = unit(w)
+            && (before.is_ascii_digit() || matches!(before, '/' | '·' | '*') || after_word(1));
+        // `in` or `to` before a unit converts.
+        let converts = matches!(w.as_str(), "in" | "to")
+            && i > 0
+            && words.get(i + 1).is_some_and(|(n, ..)| unit(n));
+        if w.chars().count() >= 2
+            && !command
+            && !is_unit
+            && !converts
+            && !FUNCTIONS.contains(&w.as_str())
+            && !known.iter().any(|k| k == w)
+        {
+            ordinary += 1;
+        }
+    }
     if ordinary >= 2 {
         return false;
     }
@@ -238,8 +280,67 @@ pub fn reads_as_maths(line: &str, known: &[String]) -> bool {
     if ordinary > 0 {
         return false;
     }
-    let op = t.chars().any(|c| "+-*/^=<>()≤≥≠·×÷−±√∫∑".contains(c)) || t.contains('\\');
+    let op = t.chars().any(|c| "+-*/^=<>()≤≥≠·×÷−±√∫∑≈~".contains(c))
+        || t.contains('\\')
+        || t.split_whitespace().any(|w| w == "approx" || w == "about");
     op && t.chars().any(|c| c.is_alphanumeric())
+}
+
+/// The maths at the end of a prose sentence that ends with `=` (or `= ?`):
+/// in `half of v is v/2 =`, the range of `v/2 =`. Words that are not maths
+/// (`is`, `of`) end it. None when there is none, or when the whole line is
+/// maths (auto-detect turns that into a maths line).
+pub fn sentence_tail(line: &str) -> Option<Range<usize>> {
+    let t = line.trim_end();
+    let squeezed: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    if !(squeezed.ends_with('=') || squeezed.ends_with("=?")) || t.contains(['$', '\\']) {
+        return None;
+    }
+    let maths_word = |w: &str| {
+        if w.ends_with(['.', ',', ';', ':', '!']) && w != "=" {
+            return false;
+        }
+        let mut run = String::new();
+        let mut ok = true;
+        for c in w.chars().chain([' ']) {
+            if c.is_alphabetic() {
+                run.push(c);
+            } else {
+                if run.chars().count() >= 2 && !FUNCTIONS.contains(&run.as_str()) {
+                    ok = false;
+                }
+                run.clear();
+            }
+        }
+        ok && w
+            .chars()
+            .all(|c| c.is_alphanumeric() || "+-*/^=?()<>.·×÷−√_'".contains(c))
+    };
+    // The words with their starts, from the end.
+    let mut words: Vec<(usize, &str)> = Vec::new();
+    let mut start = None;
+    for (i, c) in t.char_indices().chain([(t.len(), ' ')]) {
+        match (c.is_whitespace(), start) {
+            (true, Some(s)) => {
+                words.push((s, &t[s..i]));
+                start = None;
+            }
+            (false, None) => start = Some(i),
+            _ => {}
+        }
+    }
+    let mut from = None;
+    let mut maths = false;
+    for &(s, w) in words.iter().rev() {
+        if !maths_word(w) {
+            break;
+        }
+        maths |= w.chars().any(|c| c.is_alphanumeric());
+        from = Some(s);
+    }
+    let from = from.filter(|_| maths)?;
+    let lead = line.len() - line.trim_start().len();
+    (from > lead).then_some(from..t.len())
 }
 
 /// The maths line made from a prose line: `$` signs dropped, spaces trimmed.
@@ -321,6 +422,93 @@ impl Editor {
         }
     }
 
+    /// Inline maths in a sentence (T7, E12, S8, P3): the selection on a prose
+    /// line becomes `$…$`, or with no selection the maths that ends the
+    /// sentence (`half of v is v/2 =`). One undo step; the caret goes after the
+    /// maths, back in the sentence. False when there is nothing to wrap.
+    pub fn inline_maths(&mut self) -> bool {
+        let (range, caret_end) = if let Some(sel) = self.selection() {
+            let s = &self.text[sel.clone()];
+            if s.contains('\n') || s.contains('$') || s.trim().is_empty() {
+                return false;
+            }
+            if line_kind(&self.text, sel.start) != LineKind::Prose {
+                return false;
+            }
+            let lead = s.len() - s.trim_start().len();
+            let trail = s.len() - s.trim_end().len();
+            (sel.start + lead..sel.end - trail, true)
+        } else {
+            if line_kind(&self.text, self.caret) != LineKind::Prose {
+                return false;
+            }
+            let (ls, le) = line_bounds(&self.text, self.caret);
+            let Some(r) = sentence_tail(&self.text[ls..le]) else {
+                return false;
+            };
+            (ls + r.start..ls + r.end, true)
+        };
+        let inner = self.text[range.clone()].to_string();
+        let with = format!("${inner}$");
+        let end = range.start + with.len();
+        self.maths_step(range, &with, caret_end.then_some(end));
+        true
+    }
+
+    /// After `=` typed at the end of a sentence that ends with maths: a
+    /// one-time hint that Ctrl+M makes just that part maths. The sentence
+    /// itself is left as it is.
+    pub(super) fn tail_hint(&mut self) {
+        let (ls, le) = line_bounds(&self.text, self.caret);
+        if self.caret != le || line_kind(&self.text, ls) != LineKind::Prose {
+            return;
+        }
+        if let Some(r) = sentence_tail(&self.text[ls..le]) {
+            let tail = self.text[ls + r.start..ls + r.end].to_string();
+            self.fire_hint(Hint::InlineMaths, &format!("Make \"{tail}\" maths? Ctrl+M"));
+        }
+    }
+
+    /// Alt+= with no selection in the middle of a sentence: an empty inline
+    /// maths `${}$` at the caret, with the caret in it. False when the caret's
+    /// line is not a sentence (empty, or reads as maths: then the line becomes
+    /// a maths line).
+    pub fn empty_inline_maths(&mut self) -> bool {
+        if self.selection().is_some() || line_kind(&self.text, self.caret) != LineKind::Prose {
+            return false;
+        }
+        let (ls, le) = line_bounds(&self.text, self.caret);
+        let known = defined_names(&self.text);
+        if reads_as_maths(&self.text[ls..le], &known) {
+            return false;
+        }
+        let at = self.caret;
+        self.maths_step(at..at, "${}$", Some(at + 2));
+        true
+    }
+
+    /// After a character typed into the empty inline maths that Alt+= made
+    /// (`${x}$`), the placeholder braces go: `$x$`.
+    pub fn settle_inline(&mut self) {
+        let c = self.caret;
+        let t = &self.text;
+        if c < 3 || !t[c..].starts_with("}$") {
+            return;
+        }
+        let Some(open) = t[..c].rfind("${") else {
+            return;
+        };
+        let inner = &t[open + 2..c];
+        if inner.chars().count() != 1 || inner.contains(['{', '}', '$']) {
+            return;
+        }
+        let inner = inner.to_string();
+        self.splice(open..c + 2, &format!("${inner}$"));
+        self.caret = open + 1 + inner.len();
+        self.fixup();
+        self.revision += 1;
+    }
+
     /// Makes the maths block at `at` prose again: its rows become lines of
     /// their own. False when `at` is not in a maths block.
     pub fn make_prose(&mut self, state: &mut MathsState, at: usize) -> bool {
@@ -350,10 +538,7 @@ impl Editor {
             c
         });
         if !rows.is_empty() {
-            let first = rows[0].clone();
-            if !state.kept.contains(&first) {
-                state.kept.push(first);
-            }
+            state.keep(rows[0].clone(), open);
         }
         self.maths_step(open..end, &new, caret);
         true
@@ -362,22 +547,232 @@ impl Editor {
     /// Ctrl+M or a click on the ∑ marker: flips the line at `at` between prose
     /// and maths. False when nothing changed.
     pub fn flip_maths(&mut self, state: &mut MathsState, at: usize) -> bool {
+        if self.inline_maths() {
+            return true;
+        }
         match line_kind(&self.text, at) {
+            // A line the page shows as prose although a `$$` before it is
+            // unclosed (a blank line ends display maths): never unwrap a box
+            // the caret is not on (E-N1).
+            LineKind::Maths(open, _) if self.text[open..at].contains("\n\n") => false,
             LineKind::Maths(..) => self.make_prose(state, at),
             LineKind::Empty | LineKind::Prose => self.make_maths(at),
             LineKind::Other => false,
         }
     }
 
+    /// After `]` typed in prose: `\[ … \]` on the line becomes a maths line
+    /// `$$ … $$` (T5). Typed in the middle of a sentence, the maths gets a line
+    /// of its own, as display maths does. One undo step. True when it did.
+    pub fn bracket_display(&mut self) -> bool {
+        let c = self.caret;
+        if !self.text[..c].ends_with("\\]") || self.text[..c].ends_with("\\\\]") {
+            return false;
+        }
+        let (ls, le) = line_bounds(&self.text, c);
+        if in_fence(&self.text, ls) || display_marks(&self.text[..ls]).len() % 2 == 1 {
+            return false;
+        }
+        let Some(open) = self.text[ls..c - 2].rfind("\\[").map(|i| ls + i) else {
+            return false;
+        };
+        let content = self.text[open + 2..c - 2].trim().to_string();
+        if content.is_empty() || content.contains('$') {
+            return false;
+        }
+        let before = self.text[ls..open].trim_end().to_string();
+        let after = self.text[c..le].trim_start().to_string();
+        let maths = format!("$$ {content} $$");
+        let mut new = String::new();
+        if !before.is_empty() {
+            new.push_str(&before);
+            new.push_str("\n\n");
+        }
+        new.push_str(&maths);
+        let caret = ls + new.len();
+        if !after.is_empty() {
+            new.push_str("\n\n");
+            new.push_str(&after);
+        }
+        self.maths_step(ls..le, &new, Some(caret));
+        true
+    }
+
+    /// Enter at the end of a prose line that opens `\[` with no `\]` (T5): the
+    /// line becomes a maths line. A lone `\[` becomes an empty maths line with
+    /// the caret in it, and the Enter is used up (`Some(true)`); `\[ x = 1`
+    /// becomes `$$ x = 1 $$` and Enter goes on to start a new line
+    /// (`Some(false)`). None when the line does not open `\[`.
+    pub fn bracket_enter(&mut self) -> Option<bool> {
+        if self.selection().is_some() {
+            return None;
+        }
+        let (ls, le) = line_bounds(&self.text, self.caret);
+        let line = self.text[ls..le].trim();
+        if self.caret != le
+            || !line.starts_with("\\[")
+            || line.contains("\\]")
+            || line.contains('$')
+            || in_fence(&self.text, ls)
+            || display_marks(&self.text[..ls]).len() % 2 == 1
+        {
+            return None;
+        }
+        let content = line[2..].trim().to_string();
+        if content.is_empty() {
+            self.maths_step(ls..le, EMPTY_LINE, Some(ls + 3));
+            return Some(true);
+        }
+        let maths = format!("$$ {content} $$");
+        let end = ls + maths.len();
+        self.maths_step(ls..le, &maths, Some(end));
+        Some(false)
+    }
+
+    /// After a `}` typed in maths: when it finished a command whose boxes are
+    /// all still empty (`\frac{}{}`, typed by someone used to LaTeX), the caret
+    /// goes into its first box, where the next character is meant to go (T12).
+    /// True when it moved.
+    pub fn into_empty_command(&mut self) -> bool {
+        let c = self.caret;
+        if self.selection().is_some() || self.text[c..].starts_with('{') {
+            return false;
+        }
+        let head = &self.text[..c];
+        let mut rest = head;
+        let mut groups = 0;
+        while let Some(r) = rest.strip_suffix("{}") {
+            rest = r;
+            groups += 1;
+        }
+        if groups == 0 {
+            return false;
+        }
+        let name = rest.len()
+            - rest
+                .trim_end_matches(|ch: char| ch.is_ascii_alphabetic())
+                .len();
+        let before = &rest[..rest.len() - name];
+        let slashes = before.len() - before.trim_end_matches('\\').len();
+        if name == 0 || slashes.is_multiple_of(2) {
+            return false;
+        }
+        self.move_caret(rest.len() + 1, false);
+        true
+    }
+
+    /// `]` typed in maths just after a `\` that is alone on a row of a display
+    /// block (T-N1): `\]` closes the maths, as a typed `$$` does. The row goes
+    /// (with the row break before it) and the caret goes just after the
+    /// block's closing `$$`, so Enter starts a prose line. True when it did.
+    pub fn bracket_close_row(&mut self) -> bool {
+        let c = self.caret;
+        if self.selection().is_some() || !self.text[..c].ends_with('\\') {
+            return false;
+        }
+        let Some((open, close)) = display_around(&self.text, c).filter(|&(_, cl)| cl != usize::MAX)
+        else {
+            return false;
+        };
+        let (ls, _) = line_bounds(&self.text, c);
+        if ls <= open || c > close || self.text[ls..c].trim() != "\\" {
+            return false;
+        }
+        if !self.text[c..close].trim().is_empty() {
+            return false;
+        }
+        // The row break that ends the row before: ` \\` and the newline.
+        let head = self.text[..ls].trim_end();
+        let Some(prev) = head.strip_suffix("\\\\") else {
+            return false;
+        };
+        let keep = prev.trim_end().len();
+        if keep <= open + 2 {
+            return false;
+        }
+        self.maths_step(keep..close, " ", Some(keep + 3));
+        true
+    }
+
+    /// True when the caret is at the end of a closed maths block: just after its
+    /// closing `$$` at the end of the line, or after the last thing typed in it
+    /// (only spaces before the closing `$$`). The caret is drawn at the end of
+    /// the box in both places.
+    pub fn at_maths_end(&self) -> bool {
+        self.maths_end().is_some()
+    }
+
+    /// The offset just after the closing `$$` of the block the caret is at the
+    /// end of (see [`Editor::at_maths_end`]).
+    fn maths_end(&self) -> Option<usize> {
+        if self.selection().is_some() {
+            return None;
+        }
+        let c = self.caret;
+        let (open, close) = display_around(&self.text, c.saturating_sub(1))
+            .filter(|&(o, cl)| cl != usize::MAX && o < cl)?;
+        let end = close + 2;
+        let line_end = end == self.text.len() || self.text[end..].starts_with('\n');
+        let inside = c > open + 1 && c <= close && self.text[c..close].trim().is_empty();
+        (line_end && (c == end || inside)).then_some(end)
+    }
+
+    /// Backspace just after a maths line's closing `$$`, where the caret is
+    /// drawn at the end of the box: it goes into the box and takes the last
+    /// character there (S2), never the `$$` itself. False elsewhere.
+    pub fn backspace_into_maths(&mut self) -> bool {
+        let caret = self.caret;
+        if !self.text[..caret].ends_with("$$") || self.maths_end() != Some(caret) {
+            return false;
+        }
+        let inner = self.text[..caret - 2].trim_end_matches(' ').len();
+        self.move_caret(inner, false);
+        self.backspace_maths();
+        true
+    }
+
+    /// Leaves the maths block the caret is at the end of, onto the empty line
+    /// below it, written when there is none (one undo step). False when the
+    /// caret is not at the end of a maths block.
+    pub fn line_below_maths(&mut self) -> bool {
+        let Some(end) = self.maths_end() else {
+            return false;
+        };
+        let rest = &self.text[end..];
+        let empty_below = rest == "\n\n" || rest.starts_with("\n\n\n");
+        if empty_below {
+            self.move_caret(end + 2, false);
+        } else {
+            self.maths_step(end..end, "\n\n", Some(end + 2));
+            self.last_kind = None;
+        }
+        true
+    }
+
     /// Called before a character is typed. Inside a maths line, the closing
     /// `$$` that the editor wrote is stepped over when the person types it, and
     /// a `$` or space typed straight into an empty maths line is taken as part of
-    /// opening it (someone typing `$$ ` by hand). True when the character is used up.
+    /// opening it (someone typing `$$ ` by hand). A character typed just after
+    /// the closing `$$` starts a new prose line under the block. True when the
+    /// character is used up.
     pub fn maths_before_char(&mut self, ch: char) -> bool {
-        if (ch != '$' && ch != ' ') || self.selection().is_some() {
+        if self.selection().is_some() {
             return false;
         }
         let caret = self.caret;
+        // The second `$` of a `$$` typed by hand, after the first closed the line.
+        if ch == '$' && self.closed_at.take() == Some((caret, self.revision)) {
+            return true;
+        }
+        // Typing just after a maths line's closing `$$` goes on a new prose line
+        // under it (a space there only starts the line).
+        if self.text[..caret].ends_with("$$") && self.maths_end() == Some(caret) {
+            self.line_below_maths();
+            return ch == ' ';
+        }
+        if ch != '$' && ch != ' ' {
+            return false;
+        }
         let (ls, le) = line_bounds(&self.text, caret);
         let line = &self.text[ls..le];
         let lead = line.len() - line.trim_start().len();
@@ -401,6 +796,14 @@ impl Editor {
         }
         let rest = &self.text[caret..close + 2];
         let closing = rest.trim_start();
+        // Only the closing braces of the boxes the caret is in before the
+        // closing `$$` (`\frac{\pi}{6|} $$`): `$` leaves them all, and the maths (R2).
+        let boxed = rest.trim_start_matches([' ', '}']) == "$$" && rest.contains('}');
+        if boxed && caret > open + 2 {
+            self.move_caret(close + 2, false);
+            self.closed_at = Some((self.caret, self.revision));
+            return true;
+        }
         let first = closing == "$$" && caret > open + 2;
         let second = closing == "$" && caret == close + 1;
         if first || second {
@@ -415,8 +818,12 @@ impl Editor {
             if drop > 0 {
                 self.replace_inline(caret - drop..caret, "");
             }
-            let to = self.caret + gap + 1;
+            // A closing `$` steps over the whole closing `$$`: the maths is left.
+            let to = self.caret + gap + if first { 2 } else { 1 };
             self.move_caret(to, false);
+            if first {
+                self.closed_at = Some((self.caret, self.revision));
+            }
             return true;
         }
         false
@@ -474,7 +881,7 @@ impl Editor {
             return false;
         }
         let line = self.text[ls..le].trim().to_string();
-        if state.kept.contains(&line) {
+        if state.is_kept(&line, ls) {
             return false;
         }
         // One line of its own (not part of a longer paragraph).
@@ -487,15 +894,110 @@ impl Editor {
         if !reads_as_maths(&line, &known) {
             return false;
         }
-        state.kept.push(line);
+        state.keep(line, ls);
         if !self.make_maths(ls) {
             return false;
         }
+        self.typed_forms(ls);
         self.fire_hint(
             Hint::AutoMaths,
             "Turned into maths. Ctrl+Z keeps it as text.",
         );
         true
+    }
+
+    /// The maths line at `at`, just made from a prose line, gets what was
+    /// typed converted as typing in maths converts it (`v**2/g` →
+    /// `\frac{v^{2}}{g}`, P13, S16). Part of the same undo step, so the first
+    /// Ctrl+Z gives back the line as typed.
+    fn typed_forms(&mut self, at: usize) {
+        let LineKind::Maths(open, end) = line_kind(&self.text, at) else {
+            return;
+        };
+        let inner = &self.text[open..end];
+        let (Some(body), true) = (inner.strip_prefix("$$ "), inner.ends_with(" $$")) else {
+            return;
+        };
+        let body = &body[..body.len() - 3];
+        if body.contains('$') || body.trim().is_empty() {
+            return;
+        }
+        let new = super::convert::typed_in_maths(body);
+        if new == body || new.is_empty() {
+            return;
+        }
+        let range = open + 3..end - 3;
+        let (old_len, caret) = (range.len(), self.caret);
+        self.splice(range.clone(), &new);
+        if caret >= range.end {
+            self.caret = caret - old_len + new.len();
+        } else if caret > range.start {
+            self.caret = range.start + new.len();
+        }
+        self.fixup();
+        self.revision += 1;
+    }
+
+    /// The caret's line, when it is a prose line of its own that ends in `=`
+    /// (or `= ?`, `≈ ?`) and reads as maths: what auto-detect would turn into
+    /// maths once the caret leaves it. `(start, end)` of the line.
+    fn asking_line(&self, state: &MathsState) -> Option<(usize, usize)> {
+        if state.auto_off || self.selection().is_some() {
+            return None;
+        }
+        let (ls, le) = line_bounds(&self.text, self.caret);
+        if line_kind(&self.text, ls) != LineKind::Prose {
+            return None;
+        }
+        let line = self.text[ls..le].trim();
+        let squeezed: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        let asks =
+            (squeezed.ends_with('=') && !squeezed.ends_with("==") && !squeezed.ends_with(":="))
+                || squeezed.ends_with("=?")
+                || squeezed.ends_with("≈?");
+        if !asks || state.is_kept(line, ls) {
+            return None;
+        }
+        if !line_blank_before(&self.text, ls) || !line_blank_after(&self.text, le) {
+            return None;
+        }
+        reads_as_maths(line, &defined_names(&self.text)).then_some((ls, le))
+    }
+
+    /// True when the caret's line would be turned into maths after a rest (see
+    /// [`Editor::maths_after_rest`]).
+    pub fn rest_candidate(&self, state: &MathsState) -> bool {
+        self.asking_line(state).is_some()
+    }
+
+    /// The caret has rested on a prose line ending in `=` that reads as maths:
+    /// the line is finished, so it becomes a maths line now (the caret stays at
+    /// the same place in it). One undo step, like [`Editor::maths_after_frame`].
+    pub fn maths_after_rest(&mut self, state: &mut MathsState) -> bool {
+        let Some((ls, le)) = self.asking_line(state) else {
+            return false;
+        };
+        state.keep(self.text[ls..le].trim().to_string(), ls);
+        if !self.make_maths(ls) {
+            return false;
+        }
+        self.typed_forms(ls);
+        self.fire_hint(
+            Hint::AutoMaths,
+            "Turned into maths. Ctrl+Z keeps it as text.",
+        );
+        self.rested = Some(self.revision);
+        true
+    }
+
+    /// Enter straight after a rest turned the caret's line into maths (nothing
+    /// typed since): the same as Enter on that line had there been no rest, a
+    /// new prose line under it (E-N1). True when it did.
+    pub fn enter_after_rest(&mut self) -> bool {
+        if self.rested.take() != Some(self.revision) || !self.at_maths_end() {
+            return false;
+        }
+        self.line_below_maths()
     }
 
     /// Where the caret is now, for [`Editor::maths_after_frame`].
@@ -579,6 +1081,14 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_m_on_a_sentence_never_unwraps_a_box_above_it() {
+        let src = "$$ a = 1 \\\\\n\nSome words $$";
+        let mut e = ed(src, 16);
+        assert!(!e.flip_maths(&mut MathsState::default(), 16));
+        assert_eq!(e.text(), src);
+    }
+
+    #[test]
     fn rows_become_lines_of_their_own() {
         let mut e = ed("$$ a = 1 \\\\\nb = 2 $$", 4);
         assert!(e.flip_maths(&mut MathsState::default(), 4));
@@ -625,6 +1135,11 @@ mod tests {
             "speed * 2",
             "a + b = ?",
             "\\frac{1}{2} + 3",
+            // Units after a number, and conversions (E11).
+            "R = 3530 cm",
+            "v = 7200 cm/s",
+            "v in km/h =",
+            "v to km/h =",
         ] {
             assert!(reads_as_maths(yes, &known), "{yes}");
         }
@@ -638,6 +1153,8 @@ mod tests {
             "costs $5 = cheap",
             "e.g.",
             "I think so",
+            "Values in mm",
+            "the speed in km/h is high",
         ] {
             assert!(!reads_as_maths(no, &known), "{no}");
         }
@@ -661,6 +1178,26 @@ mod tests {
         let was = e.line_mark();
         e.move_caret(e.text().len(), false);
         assert!(!e.maths_after_frame(&mut st, was, false));
+    }
+
+    /// E-F3: the same text asked again on a new line (here under a `%digits`
+    /// line) is a new line: auto-detect turns it too.
+    #[test]
+    fn the_same_line_typed_again_lower_down_is_turned_too() {
+        let mut st = MathsState::default();
+        let mut e = ed("R =", 3);
+        let was = e.line_mark();
+        e.enter(false, false);
+        assert!(e.maths_after_frame(&mut st, was, true));
+        e.insert_text("%digits 4");
+        let was = e.line_mark();
+        e.enter(false, false);
+        assert!(!e.maths_after_frame(&mut st, was, true));
+        e.insert_text("R =");
+        let was = e.line_mark();
+        e.enter(false, false);
+        assert!(e.maths_after_frame(&mut st, was, true), "{:?}", e.text());
+        assert_eq!(e.text(), "$$ R = $$\n\n%digits 4\n\n$$ R = $$\n\n");
     }
 
     #[test]

@@ -254,6 +254,26 @@ fn show_decimal(lr: &mut LineResult, decimal: &str) {
     }
 }
 
+/// The decimal of a value worked out with `round(…)` when it is a number of tenths,
+/// hundredths …: `353/10` reads as `35.3`.
+fn rounded_decimal(written: &str, value: &Expr) -> Option<String> {
+    if !written.contains("round") {
+        return None;
+    }
+    let q = value.as_number()?.as_rational()?.clone();
+    let mut den = q.denom().clone();
+    let mut places = 0;
+    let ten = num_bigint::BigInt::from(10);
+    while den > num_bigint::BigInt::from(1) {
+        if &den % &ten != num_bigint::BigInt::from(0) || places > 30 {
+            return None;
+        }
+        den /= &ten;
+        places += 1;
+    }
+    Some(mpp_core::number::rational_to_fixed(&q, places))
+}
+
 /// A remark that only reports how an answer was found and that it checked out
 /// (`method: separable`, `… substituting it back gives 0 exactly`): not a problem
 /// with the line, so `mpp check` does not list it as a warning.
@@ -333,6 +353,16 @@ fn unit_word(letter: &str) -> String {
         _ => return format!("the unit {letter}"),
     };
     format!("{word} ({letter})")
+}
+
+/// A unit in words for a message (`metres`, `seconds`), or as written when it has
+/// no one-word name (`m/s`, `cm`).
+fn unit_words(text: &str) -> String {
+    let word = unit_word(text);
+    match word.strip_suffix(&format!(" ({text})")) {
+        Some(w) => w.to_string(),
+        None => text.to_string(),
+    }
 }
 
 /// The warning for a call nothing evaluated, with the spelling Math++ reads when the
@@ -811,7 +841,22 @@ impl Run<'_, '_> {
         let noeval = line.noeval || place == Place::Display { noeval: true };
         if place != Place::Prose {
             self.ambiguous_unit_letters(line, &where_names);
-            self.letter_run_warnings(line, &where_names);
+            if self.letter_run_warnings(line, &where_names) {
+                // An unknown function has no value: the line gets its error and no
+                // answer (never one made up from the letters).
+                if let Statement::Query { mode, steps, .. } = &line.statement {
+                    let mut lr = LineResult::new(
+                        line.span,
+                        LineKind::Query {
+                            mode: *mode,
+                            steps: *steps,
+                        },
+                    );
+                    lr.open = self.ends_open(line.span);
+                    self.push(lr);
+                }
+                return;
+            }
         }
         let scope = Scope {
             names: &where_names,
@@ -831,7 +876,10 @@ impl Run<'_, '_> {
                 }
             }
             Statement::Query { expr, mode, steps } => {
-                self.query(line, expr, *mode, *steps, &scope, noeval)
+                let display = matches!(place, Place::Display { .. });
+                if !(display && !noeval && self.defining_query(line, expr, *mode, &scope)) {
+                    self.query(line, expr, *mode, *steps, &scope, noeval)
+                }
             }
             Statement::Check { lhs, rhs } => self.check_line(line, lhs, rhs, &scope),
             Statement::Relation(node) => {
@@ -855,7 +903,7 @@ impl Run<'_, '_> {
     /// Letters side by side that spell no defined name (`velocity`, `sinn(2)`) are
     /// read as a product, which is rarely what was typed: a warning says so and
     /// names the function when one is close.
-    fn letter_run_warnings(&mut self, line: &Line, where_names: &[String]) {
+    fn letter_run_warnings(&mut self, line: &Line, where_names: &[String]) -> bool {
         let mut bound: Vec<String> = where_names.to_vec();
         if let Statement::Definition {
             head: DefHead::Function { params, .. },
@@ -869,9 +917,24 @@ impl Run<'_, '_> {
                 |w: &str| bound.iter().any(|b| b == w) || self.view().get(w, false).is_some();
             crate::letter_runs::hits(line, &known)
         };
+        let mut called = false;
         for hit in found {
-            self.warn(hit.span, crate::letter_runs::message(&hit));
+            // `integrate(x^2, x, 0, 3)`: a word called like a function is never
+            // read as a product of letters; it is an error with the form to write.
+            if hit.called && hit.function.is_none() {
+                called = true;
+                self.result.diagnostics.push(Diagnostic::error(
+                    hit.span,
+                    crate::letter_runs::unknown_function_message(&hit),
+                ));
+            } else {
+                // `sinn(2)`: a typo of a function keeps its warning (with the quick
+                // fix), and the line still gets no answer made from the letters.
+                called |= hit.called;
+                self.warn(hit.span, crate::letter_runs::message(&hit));
+            }
         }
+        called
     }
 
     /// `20 t`, `5 m`, `9 g`: a number, a plain space and one letter that is a unit
@@ -903,10 +966,43 @@ impl Run<'_, '_> {
             }
             mpp_syntax::math::visit::children(n, &mut |c| walk(c, out));
         }
+        // A check whose other side carries units (`R = 35.3 m`, R in metres): the
+        // unit is clearly what was meant, so nothing is said (E-F2).
+        let sides = match &line.statement {
+            Statement::Check { lhs, rhs } => Some((lhs, rhs)),
+            Statement::Relation(n) => match &n.kind {
+                NodeKind::Relation { first, rest } => match rest.as_slice() {
+                    [(SynRel::Eq | SynRel::Approx, rhs)] => Some((&**first, rhs)),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut quiet: Vec<Span> = Vec::new();
+        if let Some((a, b)) = sides {
+            let has_units = |run: &Self, n: &Node| {
+                run.lower(n, &bound)
+                    .and_then(|e| run.resolve(&e, &Locals::new(), n.span))
+                    .is_ok_and(|v| crate::units_wire::contains_units(&v))
+            };
+            let quantity = |n: &Node| matches!(n.kind, NodeKind::Quantity { .. });
+            if quantity(b) && !quantity(a) && has_units(self, a) {
+                quiet.push(b.span);
+            }
+            if quantity(a) && !quantity(b) && has_units(self, b) {
+                quiet.push(a.span);
+            }
+        }
         let mut quantities = Vec::new();
         for r in roots {
             walk(r, &mut quantities);
         }
+        quantities.retain(|q| {
+            !quiet
+                .iter()
+                .any(|s| s.start <= q.span.start && q.span.end <= s.end)
+        });
         for q in quantities {
             let NodeKind::Quantity { value, unit } = &q.kind else {
                 continue;
@@ -1088,11 +1184,20 @@ impl Run<'_, '_> {
                 kind: def_kind,
             },
         );
+        // A closed quantity (`R = v² sin(2θ)/g` with v and g in units) shows its
+        // value as a plain number does (E-F4).
+        let closed_quantity = || {
+            crate::units_wire::contains_units(&shown)
+                && matches!(
+                    crate::units_wire::fold(&shown),
+                    Ok(crate::units_wire::Folded::Known { q, certain: true, .. })
+                        if q.value.is_constant() && approximate(&q.value).is_ok()
+                )
+        };
         lr.shows_value = !auto::is_literal(body)
-            && shown.is_constant()
             && !contains_holder(&shown)
             && shown.to_latex() != value.to_latex()
-            && approximate(&shown).is_ok();
+            && (shown.is_constant() && approximate(&shown).is_ok() || closed_quantity());
         lr.input = Some(value);
         lr.decimal_input = decimal_input;
         if self.present_units(&mut lr, &shown, QueryMode::Exact, body.span) {
@@ -1584,6 +1689,53 @@ impl Run<'_, '_> {
                 unknown_operator |= has_operator_holder(&value, &name);
             }
         }
+        // A name defined nowhere left in the answer (R8): no answer, and a warning
+        // names what is missing (the editor shows it in the slot). Said when the
+        // answer only repeats the question (`w + 1 = ?` → w + 1), and when the
+        // question (not a definition, `d := v t = ?`) is a calculation with a
+        // defined name in it (`w + v = ?` →
+        // w + 20). Algebra (`x + x = ?` → 2x) and calculus (`diff(x^2, x)`,
+        // `solve(…)`) keep their names quietly. The rule looks only at the names
+        // the line uses, so an edit elsewhere never changes it.
+        let squeeze = |t: &str| -> String {
+            t.chars()
+                .filter(|c| !c.is_whitespace() && *c != '*')
+                .collect()
+        };
+        let repeats = squeeze(&value.to_string()) == squeeze(written);
+        let uses_defined = || {
+            input.free_symbols().iter().any(|n| {
+                self.view()
+                    .get(n.as_ref(), false)
+                    .is_some_and(|b| matches!(&*b, Binding::Variable { .. }))
+            })
+        };
+        if mode == QueryMode::Exact
+            && !contains_holder(&value)
+            && (repeats
+                || (matches!(line.statement, Statement::Query { .. })
+                    && plain_arithmetic(&input)
+                    && uses_defined()))
+        {
+            let missing: Vec<String> = value
+                .free_symbols()
+                .iter()
+                .map(|n| n.to_string())
+                .filter(|n| {
+                    self.view().get(n, false).is_none() && !crate::result::is_internal_name(n)
+                })
+                .collect();
+            if !missing.is_empty() {
+                let (names, verb) = match missing.as_slice() {
+                    [one] => (format!("`{one}`"), "is not"),
+                    more => (more.join(", "), "are not"),
+                };
+                self.warn(
+                    expr.span,
+                    format!("{names} {verb} defined, so this cannot be worked out"),
+                );
+            }
+        }
         // A scripted operator Math++ does not know has no answer to show: its
         // letters would be read back as a product.
         if unknown_operator {
@@ -1644,6 +1796,12 @@ impl Run<'_, '_> {
             lr.set_value(Value::from_expr(value));
             lr.text = Some(text);
             lr.latex = Some(latex);
+            return self.push(lr);
+        }
+        // `round(R, 1) =`: the rounded number reads as a decimal (35.3, not 353/10).
+        if let (QueryMode::Exact, Some(d)) = (mode, rounded_decimal(written, &value)) {
+            lr.set_value(Value::from_expr(value));
+            show_decimal(&mut lr, &d);
             return self.push(lr);
         }
         match mode {
@@ -1911,6 +2069,27 @@ impl Run<'_, '_> {
                 if verdict == crate::check::Verdict::Proved {
                     lr.caveat = self.removable_points(lhs, rhs, &l, &r, s);
                 }
+                // A check against a written decimal (`R = 35.3`) passes when the value
+                // rounds to it: within half a unit of its last written digit.
+                // An explicit `\overset{?}{=}` is an exact check: every digit counts.
+                let exact = self
+                    .inputs
+                    .source
+                    .get(line.span.start..line.span.end)
+                    .is_some_and(|t| t.contains("overset"));
+                if verdict.passed() == Some(false) && !exact {
+                    if let Some(v) = self.rounds_to_written(&l, rhs, 1) {
+                        verdict = v;
+                    }
+                }
+                // With units, the same rules for the number in the unit written (E-F1).
+                if verdict.passed() != Some(true) && !exact {
+                    if let Some(v) = self.unit_check(&l, &r, lhs, rhs, false) {
+                        verdict = v;
+                    }
+                }
+                lr.left = left_decimal(&l);
+                self.failed_check(line.span, &verdict);
                 lr.verdict = Some(verdict);
             }
             (Err(err), _) => self.error(lhs.span, err),
@@ -2101,8 +2280,278 @@ impl Run<'_, '_> {
         }
     }
 
+    /// A check where a side carries units (E-F1): `R = 35.3 m`, `R = 3530 cm`,
+    /// `R ≈ 35 m`. The value is converted to the unit written on the right, then the
+    /// rules for a written number apply to the number: a decimal passes when the
+    /// value rounds to it, a whole number only when equal (`R = 40 m` is ✗ for
+    /// 35.3 m, T-E1); `≈` (`approx`) rounds to the number or agrees with it to 3
+    /// significant figures (`R ≈ 3530 cm`), or agrees to 3 with an expression. A unit on one side only, or of another kind, is a ✗ with the
+    /// reason in words. None when no side carries units or a value has free names.
+    fn unit_check(
+        &self,
+        l: &Expr,
+        r: &Expr,
+        lhs: &Node,
+        rhs: &Node,
+        approx: bool,
+    ) -> Option<crate::check::Verdict> {
+        use crate::check::{unit_tolerance, written_number, Verdict};
+        use crate::units_wire::{contains_units, fold, Folded};
+        if !contains_units(l) && !contains_units(r) {
+            return None;
+        }
+        let known = |e: &Expr| match fold(e) {
+            Ok(Folded::Known {
+                q, certain: true, ..
+            }) => Some(q),
+            _ => None,
+        };
+        let (ql, qr) = (known(l)?, known(r)?);
+        let text = |n: &Node| {
+            self.inputs
+                .source
+                .get(n.span.start..n.span.end)
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        let (name, written) = (text(lhs), text(rhs));
+        let number = match &rhs.kind {
+            NodeKind::Quantity { value, .. } => text(value),
+            _ => written.clone(),
+        };
+        let words = |u: &mpp_core::units::Unit| unit_words(&u.text());
+        if !ql.same_dimension(&qr) {
+            let why = match (ql.unit.is_one(), qr.unit.is_one()) {
+                (false, true) => format!("{name} is in {}; {written} has no unit", words(&ql.unit)),
+                (true, false) => format!("{name} has no unit; {written} is in {}", words(&qr.unit)),
+                _ => format!(
+                    "{name} is in {}; {written} is in {}",
+                    words(&ql.unit),
+                    words(&qr.unit)
+                ),
+            };
+            return Some(Verdict::Mismatch(why));
+        }
+        let converted = ql.convert_to(&qr.unit).ok()?;
+        let f = |e: &Expr| {
+            e.eval_f64(&mpp_core::eval::EmptyEnv)
+                .ok()
+                .filter(|v| v.is_finite())
+        };
+        let value = f(&converted.value)?;
+        let unit = qr.unit.text();
+        let shown = |v: &Expr| {
+            let d = left_decimal(v).unwrap_or_else(|| format!("{}", f(v).unwrap_or(f64::NAN)));
+            if qr.unit.is_one() {
+                d
+            } else {
+                format!("{d} {unit}")
+            }
+        };
+        let pass = match written_number(&number) {
+            // `≈` is never stricter than `=`, and reads `3530 cm` to 3 figures.
+            Some((w, places)) if approx => {
+                (value - w).abs() <= unit_tolerance(w, places) * (1.0 + 1e-9) + 1e-12
+                    || crate::check::agrees_roughly(value, w)
+            }
+            Some((w, 0)) => {
+                let exact = (&converted.value - &qr.value).simplify();
+                exact.is_zero() || (value - w).abs() <= 1e-12 * w.abs().max(1.0)
+            }
+            Some((w, places)) => {
+                (value - w).abs() <= unit_tolerance(w, places) * (1.0 + 1e-9) + 1e-12
+            }
+            None if approx => crate::check::agrees_roughly(value, f(&qr.value)?),
+            None => return None,
+        };
+        Some(if pass {
+            Verdict::Rounds {
+                value: shown(&converted.value),
+                written,
+            }
+        } else {
+            Verdict::Fails {
+                at: vec![],
+                lhs: shown(&converted.value),
+                rhs: written,
+            }
+        })
+    }
+
+    /// `Verdict::Rounds` when the closed value `l` rounds to the number written as
+    /// `rhs` (`35.3`), which must have at least `min_places` digits after its point.
+    fn rounds_to_written(
+        &self,
+        l: &Expr,
+        rhs: &Node,
+        min_places: usize,
+    ) -> Option<crate::check::Verdict> {
+        let text = self.inputs.source.get(rhs.span.start..rhs.span.end)?;
+        let (written, places) = crate::check::written_number(text)?;
+        if places < min_places || !l.free_symbols().is_empty() {
+            return None;
+        }
+        let value = l.eval_f64(&mpp_core::eval::EmptyEnv).ok()?;
+        crate::check::rounds_to(value, written, places).then(|| crate::check::Verdict::Rounds {
+            value: left_decimal(l).unwrap_or_else(|| value.to_string()),
+            written: text.trim().to_string(),
+        })
+    }
+
+    /// `R = v^2 \sin(2θ)/g =` with `R` not defined yet (S9): a definition, as
+    /// `R = …` alone is (U17), that also shows its value, as `R := … =` does. So
+    /// `R = 35.3` on a line below is a check of it. True when the line was taken.
+    fn defining_query(&mut self, line: &Line, expr: &Node, mode: QueryMode, s: &Scope) -> bool {
+        let NodeKind::Relation { first, rest } = &expr.kind else {
+            return false;
+        };
+        let [(SynRel::Eq, rhs)] = rest.as_slice() else {
+            return false;
+        };
+        let Some(key) = node_key(first) else {
+            return false;
+        };
+        if self.view().get(&key, false).is_some() {
+            return false;
+        }
+        let before = self.result.values.len();
+        if !self.implicit_definition(line, expr, s) || self.result.values.len() == before {
+            return false;
+        }
+        if let Some(last) = self.result.values.last_mut() {
+            if last.span == line.span {
+                last.span = Span::new(line.span.start, rhs.span.end.max(line.span.start));
+            }
+        }
+        self.query(line, first, mode, false, s, false);
+        true
+    }
+
+    /// A closed comparison on a maths line, decided as a check (✓ or ✗):
+    /// `R ≈ 35.3` (`pprox`, `~=`), `abs(R - 35.3) < 0.1`, `R > 30`, `R ≠ 0`. An
+    /// approximate check against a written number passes when the value rounds to
+    /// it (half a unit of its last digit), against an expression when the two agree
+    /// to 3 significant figures. True when the line was taken.
+    fn comparison_check(&mut self, line: &Line, node: &Node, s: &Scope) -> bool {
+        if !line.clauses.is_empty() || self.inputs.has_proofs || !s.conditions.is_empty() {
+            return false;
+        }
+        let NodeKind::Relation { first, rest } = &node.kind else {
+            return false;
+        };
+        let [(op, rhs)] = rest.as_slice() else {
+            return false;
+        };
+        let op = match op {
+            SynRel::Approx => None,
+            SynRel::Lt => Some(mpp_core::RelOp::Lt),
+            SynRel::Le => Some(mpp_core::RelOp::Le),
+            SynRel::Gt => Some(mpp_core::RelOp::Gt),
+            SynRel::Ge => Some(mpp_core::RelOp::Ge),
+            SynRel::Ne => Some(mpp_core::RelOp::Ne),
+            _ => return false,
+        };
+        let side = |run: &mut Self, n: &Node| -> Option<Expr> {
+            let e = run.lower(n, s.names).ok()?;
+            let v = run
+                .resolve_full(&e, s.locals, &[], false, false)
+                .value
+                .and_then(|v| run.finish_logged(v, None))
+                .ok()?;
+            let closed = v.free_symbols().is_empty()
+                && !contains_holder(&v)
+                && !matches!(
+                    v.node(),
+                    ExprNode::Bool(_) | ExprNode::Relation(..) | ExprNode::Logic(..)
+                )
+                && (v.eval_f64(&mpp_core::eval::EmptyEnv)
+                    .is_ok_and(f64::is_finite)
+                    // `R ≈ 35 m` (E-F1): a value with units is closed too.
+                    || op.is_none() && crate::units_wire::contains_units(&v));
+            closed.then_some(v)
+        };
+        let (Some(l), Some(r)) = (side(self, first), side(self, rhs)) else {
+            return false;
+        };
+        let with_units = op.is_none()
+            && (crate::units_wire::contains_units(&l) || crate::units_wire::contains_units(&r));
+        let mut lr = LineResult::new(line.span, LineKind::Check);
+        lr.input = Some(match op {
+            Some(op) => Expr::relation(op, l.clone(), r.clone()),
+            None => Expr::equation(l.clone(), r.clone()),
+        });
+        let verdict = match op {
+            Some(op) => check(
+                &Expr::relation(op, l.clone(), r.clone()),
+                &Expr::new(ExprNode::Bool(true)),
+            ),
+            None if with_units => match self.unit_check(&l, &r, first, rhs, true) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            },
+            None => {
+                let fails = || crate::check::Verdict::Fails {
+                    at: vec![],
+                    lhs: left_decimal(&l).unwrap_or_default(),
+                    rhs: left_decimal(&r).unwrap_or_default(),
+                };
+                match self.rounds_to_written(&l, rhs, 0) {
+                    Some(v) => v,
+                    None if self
+                        .inputs
+                        .source
+                        .get(rhs.span.start..rhs.span.end)
+                        .and_then(crate::check::written_number)
+                        .is_some() =>
+                    {
+                        fails()
+                    }
+                    None => {
+                        let f =
+                            |e: &Expr| e.eval_f64(&mpp_core::eval::EmptyEnv).unwrap_or(f64::NAN);
+                        if crate::check::agrees_roughly(f(&l), f(&r)) {
+                            crate::check::Verdict::Rounds {
+                                value: left_decimal(&l).unwrap_or_default(),
+                                written: left_decimal(&r).unwrap_or_default(),
+                            }
+                        } else {
+                            fails()
+                        }
+                    }
+                }
+            }
+        };
+        lr.left = left_decimal(&l);
+        self.failed_check(line.span, &verdict);
+        lr.verdict = Some(verdict);
+        self.push(lr);
+        true
+    }
+
+    /// A check that does not hold is a problem of the file (a warning), so it is
+    /// listed with the others and not only marked ✗ on its line.
+    fn failed_check(&mut self, span: Span, verdict: &crate::check::Verdict) {
+        if verdict.passed() != Some(false) {
+            return;
+        }
+        let why = verdict.describe();
+        let why = why.trim_start_matches("✗ ");
+        let why = if why.contains("left side false") || why.contains("left side true") {
+            String::new()
+        } else {
+            format!(" {why}")
+        };
+        self.warn(span, format!("this check does not hold{why}"));
+    }
+
     fn relation(&mut self, line: &Line, node: &Node, s: &Scope, display: bool, noeval: bool) {
         if display && !noeval && self.implicit_definition(line, node, s) {
+            return;
+        }
+        if display && !noeval && self.comparison_check(line, node, s) {
             return;
         }
         let mut lr = LineResult::new(line.span, LineKind::Relation);
@@ -2503,4 +2952,31 @@ struct Scope<'s> {
     names: &'s [String],
     locals: &'s Locals,
     conditions: &'s [&'s Node],
+}
+
+/// A closed value as decimal text (10 significant digits), for a check's left side.
+fn left_decimal(e: &Expr) -> Option<String> {
+    if !e.free_symbols().is_empty() || contains_holder(e) {
+        return None;
+    }
+    approximate(e).ok()
+}
+
+/// True when `e` is arithmetic on names and numbers only: no calculus, no calls of
+/// named operations (`solve`, `expand`) and no relations, whose answers rightly keep
+/// names that have no value.
+fn plain_arithmetic(e: &Expr) -> bool {
+    match e.node() {
+        ExprNode::Derivative { .. }
+        | ExprNode::Integral { .. }
+        | ExprNode::BigOp { .. }
+        | ExprNode::Limit { .. }
+        | ExprNode::Apply(..)
+        | ExprNode::Relation(..)
+        | ExprNode::Logic(..)
+        | ExprNode::Piecewise { .. }
+        | ExprNode::Set(_)
+        | ExprNode::Matrix { .. } => false,
+        _ => e.children().into_iter().all(plain_arithmetic),
+    }
 }

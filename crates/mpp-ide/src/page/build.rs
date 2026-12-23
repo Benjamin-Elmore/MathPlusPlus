@@ -900,15 +900,21 @@ fn layout_block(
                 }
                 None => content,
             };
-            flow(
-                cx,
-                content,
-                style(input, FontId::TextBold, scale),
-                x0,
-                0.0,
-                w,
-                &mut c,
-            )
+            let st = style(input, FontId::TextBold, scale);
+            let h = flow(cx, content, st, x0, 0.0, w, &mut c);
+            if c.stops.is_empty() {
+                // An empty heading (`#` just typed) is still a line the caret is on.
+                let h = h.max(st.size * 1.5);
+                c.stops.push(CaretStop {
+                    x: x0,
+                    top: 0.0,
+                    bottom: h,
+                    offset: b.span.end,
+                });
+                h
+            } else {
+                h
+            }
         }
         BlockKind::Title(t) => layout_title(input, cx, t, b.span.end, x0, w, &mut c),
         BlockKind::References(r) => layout_references(input, cx, b, r, x0, w, &mut c)?,
@@ -1190,11 +1196,23 @@ fn layout_block(
             ) {
                 return None;
             }
+            // A number setting (`%digits 4`) is a quiet directive as written,
+            // upright and small, never a sentence in italics (E8).
+            let setting = d.kind == DirectiveKind::Display;
+            let shown = if setting {
+                format!("%{}", d.text)
+            } else {
+                d.text.clone()
+            };
             let inl = [Inline {
-                kind: InlineKind::Text(d.text.clone()),
+                kind: InlineKind::Text(shown),
                 span: b.span,
             }];
-            let mut st = style(input, FontId::TextItalic, 0.9);
+            let mut st = if setting {
+                style(input, FontId::Text, 0.8)
+            } else {
+                style(input, FontId::TextItalic, 0.9)
+            };
             st.color = input.theme.muted;
             flow(cx, &inl, st, x0, 0.0, w, &mut c)
         }
@@ -1557,7 +1575,22 @@ fn layout_list(
                 x += adv * size;
             }
         }
-        y += flow(cx, &item.content, st, x0 + indent, y, w - indent, c);
+        let stops_before = c.stops.len();
+        let h = flow(cx, &item.content, st, x0 + indent, y, w - indent, c);
+        // An empty item (`- ` just typed) still has a caret stop, after its
+        // marker, so the caret can stand there (Ctrl+End, jumps).
+        if c.stops.len() == stops_before && item.content.is_empty() {
+            let end = item.span.end.min(cx.src.len());
+            if cx.src.is_char_boundary(end) {
+                c.stops.push(CaretStop {
+                    x: x0 + indent,
+                    top: y + size * 0.21,
+                    bottom: y + size * 1.31,
+                    offset: end,
+                });
+            }
+        }
+        y += h;
         for child in &item.children {
             y += layout_list(input, cx, child, x0 + indent, y, w - indent, c);
         }
@@ -1625,11 +1658,26 @@ fn layout_display(
     let top = pad + above - dl.height;
     let before = c.stops.len();
     c.merge(&dl, x0, top, true);
+    // What is typed past the last stop the formula has (`v = ` before its
+    // value): the caret goes after what is drawn of it (not the answer drawn
+    // after it), where the next character will be, not back beside the `v` (E2).
+    let content_end = m.raw.start + text.trim_end().len();
+    let last = c.stops[before..].iter().copied().max_by_key(|s| s.offset);
+    if let Some(last) = last.filter(|s| s.offset < content_end) {
+        c.stops.push(CaretStop {
+            x: (x0 + ink_right_of_formula(&dl)).max(last.x),
+            offset: content_end,
+            ..last
+        });
+    }
     if c.stops.len() == before {
+        // An empty line: the caret stands on the baseline, as tall as a capital
+        // letter, where the first character typed will be (not hanging below).
+        let baseline = top + dl.height;
         c.stops.push(CaretStop {
             x: x0 + w / 2.0,
-            top,
-            bottom: top + dl.total_height().max(size),
+            top: baseline - fs * 0.75,
+            bottom: baseline + fs * 0.1,
             offset: m.raw.start,
         });
     }
@@ -1643,10 +1691,18 @@ fn layout_display(
     // An empty box already gets the editor's own "fill in" note beside the
     // equation (with the template's name for the box): one note, not two.
     let has_slot = dl.hits.iter().any(|h| h.kind == HitKind::Slot);
+    // A comment written on the line (`# should be 35.3`, kept as `%`) stays on
+    // the page, dimmed beside the formula like these notes (P-N4).
+    let comments = if input.show.hide_comments {
+        Vec::new()
+    } else {
+        line_comments(text)
+    };
     let hints: Vec<&String> = extras
         .hints
         .iter()
         .filter(|h| !(has_slot && h.starts_with("fill in")))
+        .chain(comments.iter())
         .collect();
     if !hints.is_empty() {
         let tex = format!(
@@ -1693,6 +1749,37 @@ fn layout_display(
         y += layout_steps(input, *line, tree, x0, y, w, c);
     }
     y
+}
+
+/// The `% comments` written on the lines of a maths block's text, in words
+/// safe inside `\text{…}`. `%noeval` is a marker, not a comment, and `\%` is
+/// a percent sign.
+pub(crate) fn line_comments(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let b = line.as_bytes();
+        let at = (0..b.len()).find(|&i| b[i] == b'%' && (i == 0 || b[i - 1] != b'\\'));
+        let Some(at) = at else { continue };
+        let rest = &line[at + 1..];
+        if rest.starts_with("noeval") {
+            continue;
+        }
+        let words: String = rest
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || " .,;:!?'()+-=<>/*".contains(c) {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect();
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !words.is_empty() {
+            out.push(words);
+        }
+    }
+    out
 }
 
 /// A note under an equation (why it has no answer) as typeset words and maths,
@@ -1894,6 +1981,28 @@ pub(crate) fn ink_right(dl: &DisplayList) -> f32 {
     });
     dl.hits
         .iter()
+        .map(|h| h.rect.x + h.rect.w)
+        .chain(glyphs)
+        .fold(0.0f32, f32::max)
+}
+
+/// Like [`ink_right`], but only the formula's own ink: what is drawn left of
+/// the first answer in it (an answer, or its `⋯` while it is worked out).
+fn ink_right_of_formula(dl: &DisplayList) -> f32 {
+    let limit = dl
+        .hits
+        .iter()
+        .filter(|h| h.kind == HitKind::Result)
+        .map(|h| h.rect.x)
+        .fold(f32::INFINITY, f32::min);
+    let glyphs = dl.items.iter().filter_map(|p| match p {
+        Primitive::Glyph { x, size, .. } if *x < limit => Some((x + size * 0.75).min(limit)),
+        Primitive::Rule { rect, .. } if rect.x < limit => Some((rect.x + rect.w).min(limit)),
+        _ => None,
+    });
+    dl.hits
+        .iter()
+        .filter(|h| h.kind != HitKind::Result && h.rect.x < limit)
         .map(|h| h.rect.x + h.rect.w)
         .chain(glyphs)
         .fold(0.0f32, f32::max)
@@ -2535,6 +2644,21 @@ mod tests {
             prose_latex("power rule on u^2 with u = x + 1"),
             r"\text{power rule on } u^{2} \text{ with } u = x + 1"
         );
+    }
+
+    /// A `# comment` a coder typed on a maths line (stored as `%`) stays on
+    /// the page, dimmed beside the formula (P-N4); `%noeval` is not a comment.
+    #[test]
+    fn a_comment_on_a_maths_line_is_drawn_dimmed() {
+        let page = page_for("$$ R == 35.3  % should be about 35.3 $$\n");
+        let b = page
+            .blocks
+            .iter()
+            .find(|b| b.tag == BlockTag::Math)
+            .expect("maths block");
+        assert!(b.dl.text().contains("shouldbeabout35.3"), "{}", b.dl.text());
+        assert_eq!(line_comments("x + 1 %noeval"), Vec::<String>::new());
+        assert_eq!(line_comments(r"50\% + x % half"), vec!["half".to_string()]);
     }
 
     /// The Insert menu's proof puts the caret between the heading and the ∎; it
