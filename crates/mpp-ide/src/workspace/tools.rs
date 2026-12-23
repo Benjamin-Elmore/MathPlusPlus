@@ -13,6 +13,7 @@ use crate::explorer::search::block_latex;
 use crate::history::{ago, first_difference};
 use crate::settings::AutosaveMode;
 use crate::suggest::Suggester;
+use crate::toolbar::{self, Action};
 use crate::typeset;
 
 /// How many history entries the menu lists.
@@ -153,6 +154,26 @@ impl IdeApp {
             self.redo();
             ui.close();
         }
+        ui.separator();
+        for (label, key, action) in [
+            ("Maths block", toolbar::KEY_MATHS, Action::Maths),
+            (
+                "Maths in a sentence",
+                toolbar::KEY_INLINE,
+                Action::InlineMaths,
+            ),
+            ("Heading 1", toolbar::KEY_HEADINGS[0], Action::Heading(1)),
+            ("Heading 2", toolbar::KEY_HEADINGS[1], Action::Heading(2)),
+            ("Heading 3", toolbar::KEY_HEADINGS[2], Action::Heading(3)),
+            ("Normal text", toolbar::KEY_TEXT, Action::Text),
+        ] {
+            let item = egui::Button::new(label).shortcut_text(key);
+            if ui.add_enabled(self.can_do(action), item).clicked() {
+                self.do_action(ui.ctx(), action);
+                ui.close();
+            }
+        }
+        ui.separator();
         // Ctrl+/ by name (P15): a note (comment) the page does not work out.
         if ui
             .add(egui::Button::new("Make a note (comment out)").shortcut_text("Ctrl+/"))

@@ -349,6 +349,36 @@ fn tooltips_say_the_keys() {
     }
 }
 
+/// The Edit menu offers the same, with the keys, and does the same.
+#[test]
+fn the_edit_menu_shows_the_keys() {
+    for (item, key, after) in [
+        ("Maths block", "Ctrl+M", "$$ one $$"),
+        ("Maths in a sentence", "Alt+=", "one${}$"),
+        ("Heading 1", "Ctrl+1", "# one"),
+        ("Heading 2", "Ctrl+2", "## one"),
+        ("Heading 3", "Ctrl+3", "### one"),
+        ("Normal text", "Ctrl+0", "one"),
+    ] {
+        let mut h = open("one|");
+        click(&mut h, "Edit");
+        h.run_steps(3);
+        let wanted = format!("{item} {key}");
+        assert!(
+            h.query_by_label(&wanted).is_some(),
+            "{wanted:?} in {:?}",
+            h.query_all_by_label_contains("")
+                .filter_map(|n| n.accesskit_node().label())
+                .collect::<Vec<_>>()
+        );
+        click(&mut h, &wanted);
+        h.run_steps(2);
+        assert_eq!(text(&h), after, "{item}");
+        type_text(&mut h, "x");
+        assert!(text(&h).contains('x'), "{item}: typing goes on");
+    }
+}
+
 fn rects(h: &H) -> Vec<Rect> {
     buttons().map(|b| h.get_by_label(b.name).rect()).collect()
 }
