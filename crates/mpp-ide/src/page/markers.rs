@@ -104,6 +104,17 @@ fn innermost(blocks: &[Block], caret: usize) -> Option<&Block> {
     }
 }
 
+/// True when the line at `caret` really is a heading, a list item or a rule
+/// (not a title, a comment or a file part that only looks like one).
+pub fn has_line_marker(doc: &Document, caret: usize) -> bool {
+    innermost(&doc.blocks, caret).is_some_and(|b| {
+        matches!(
+            b.kind,
+            BlockKind::Heading { .. } | BlockKind::List(_) | BlockKind::Rule
+        )
+    })
+}
+
 /// True when `span` touches the revealed part of the file.
 pub(super) fn shows(reveal: Option<Span>, span: Span) -> bool {
     reveal.is_some_and(|r| span.start <= r.end && r.start <= span.end)

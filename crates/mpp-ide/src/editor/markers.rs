@@ -75,6 +75,10 @@ impl Editor {
         if caret != if fwd { m.start } else { m.end } {
             return false;
         }
+        let doc = mpp_syntax::document::parse_document(&self.text);
+        if !crate::page::markers::has_line_marker(&doc, caret) {
+            return false;
+        }
         // The text becomes a paragraph of its own, not part of its neighbours.
         let blank = |r: Range<usize>| self.text[r].trim().is_empty();
         let before = ls > 0 && !blank(line_bounds(&self.text, ls - 1).0..ls);

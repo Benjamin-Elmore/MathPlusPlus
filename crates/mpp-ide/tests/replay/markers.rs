@@ -42,8 +42,28 @@ fn check(h: &H) {
 
 /// Types `typed` into an empty file: the file is `file`, the markers `shown`.
 /// Backspace at `at` leaves `after`, and one Ctrl+Z brings the marker back.
+/// In an empty file, and on a line between two others.
 fn round_trip(typed: &str, file: &str, shown: &str, at: usize, after: &str) {
-    let mut h = open("", 0);
+    round_trip_in("", "", typed, file, shown, at, after);
+    let (a, b) = ("# Top\n\nabove\n\n", "\n\nbelow");
+    round_trip_in(a, b, typed, file, shown, at, after);
+}
+
+fn round_trip_in(
+    above: &str,
+    below: &str,
+    typed: &str,
+    file: &str,
+    shown: &str,
+    at: usize,
+    after: &str,
+) {
+    let mut h = open(&format!("{above}{below}"), above.len());
+    let (file, after) = (
+        format!("{above}{file}{below}"),
+        format!("{above}{after}{below}"),
+    );
+    let at = above.len() + at;
     type_text(&mut h, typed);
     check(&h);
     assert_eq!(text_of(&h), file, "typed {typed:?}");
@@ -115,6 +135,18 @@ fn a_line_given_back_as_text_stays_a_line_of_its_own() {
     assert_eq!(text_of(&h), "- a\n\nb\n\n- c");
     type_text(&mut h, "x");
     assert_eq!(text_of(&h), "- a\n\nxb\n\n- c");
+}
+
+/// What only looks like a marker is left to the usual Backspace.
+#[test]
+fn a_lookalike_in_a_comment_or_a_code_block_is_not_a_marker() {
+    for (src, at) in [("%{\n- note\n%}\n\nend", 5), ("```\n# note\n```\n\nend", 6)] {
+        let mut h = open(src, at);
+        assert_eq!(marks(&h), "", "{src:?}");
+        press(&mut h, Modifiers::NONE, Key::Backspace);
+        let want = format!("{}{}", &src[..at - 1], &src[at..]);
+        assert_eq!(text_of(&h), want, "one character of {src:?}");
+    }
 }
 
 /// A half-typed or stray marker is only text: nothing is lost.

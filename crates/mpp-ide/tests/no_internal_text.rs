@@ -122,6 +122,52 @@ fn no_document_shows_internal_text() {
     assert!(bad.is_empty(), "internal text shown:\n{}", bad.join("\n"));
 }
 
+/// Markers are drawn only where the caret's line is revealed (Edit mode); a
+/// page with nothing revealed (Preview) has none, in every document.
+#[test]
+fn markers_show_only_on_the_revealed_line() {
+    for path in documents() {
+        let src = std::fs::read_to_string(&path).unwrap();
+        let doc = parse_document(&src);
+        let page = |reveal| {
+            build_page(&PageInput {
+                show: &mpp_ide::page::ShowState {
+                    reveal,
+                    ..Default::default()
+                },
+                src: &src,
+                doc: &doc,
+                eval: None,
+                theme: Theme::LIGHT,
+                size: 18.0,
+                width: 900.0,
+                integral_limits: IntegralLimits::AboveBelow,
+                slot_labels: &[],
+                extra_refs: &mpp_ide::page::ExtraRefs::default(),
+                proof: &mpp_ide::proof::ProofView::default(),
+            })
+        };
+        assert!(page(None).marks.is_empty(), "{}", path.display());
+        // A caret in a few places down the file.
+        for i in 0..6 {
+            let mut at = src.len() * i / 6;
+            while !src.is_char_boundary(at) {
+                at += 1;
+            }
+            let Some(r) = mpp_ide::page::markers::revealed(&doc, &src, at) else {
+                continue;
+            };
+            for m in page(Some(r)).marks {
+                assert!(
+                    r.start <= m.span.start && m.span.end <= r.end,
+                    "{}: {m:?} is outside {r:?}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
 /// The outline entries, the variables panel lines (as the LaTeX they are typeset
 /// from) and the names autocomplete offers.
 fn panels(src: &str, doc: &Document, ev: &Evaluated) -> Vec<String> {
