@@ -128,6 +128,10 @@ pub fn heading_labels(
         let BlockKind::Heading { level, .. } = doc.blocks[i].kind else {
             continue;
         };
+        // The caret's heading shows its hashes there instead.
+        if page.marks.iter().any(|m| m.span.start == b.span.start) {
+            continue;
+        }
         let from = page.stops.partition_point(|s| s.offset < b.span.start);
         let Some(first) = page.stops[from..]
             .iter()

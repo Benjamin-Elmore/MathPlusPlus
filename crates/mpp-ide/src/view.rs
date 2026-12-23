@@ -224,6 +224,9 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
             let avail_w = ui.available_width();
             let avail_h = ui.available_height();
             doc.view_height = ui.clip_rect().height();
+            if cx.active {
+                doc.hold_markers(ui.input(|i| i.pointer.primary_down()));
+            }
             let pc0 = doc.page(avail_w, cx.size, cx.mode);
             // The caret's line stays where it was drawn when the page grows or
             // shrinks above it (an answer arriving): the view scrolls instead.
@@ -305,7 +308,8 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                 moved = handle_pointer(ui, &resp, doc, &pc0, origin, cx.view, &mut events);
                 if resp.double_clicked() || resp.triple_clicked() {
                     if let Some(p) = resp.interact_pointer_pos() {
-                        let at = p - origin.to_vec2();
+                        let by = doc.press.map_or(Vec2::ZERO, |q| q.moved(&pc0.page));
+                        let at = p - origin.to_vec2() + by;
                         moved |= crate::editor::select::multi_click(
                             &mut doc.editor,
                             &pc0.page,
@@ -346,6 +350,13 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
             // The text may have changed: draw the up-to-date page.
             let pc = doc.page(avail_w, cx.size, cx.mode);
             let mut shift = pin_shift(doc, &pc, pinned, scrolled);
+            if moved && pc.revision() == pc0.revision() && !Arc::ptr_eq(&pc0, &pc) {
+                // Only the caret moved, to a line that shows its markers now:
+                // that line stays where it was, whatever the one it left does.
+                let (caret, side) = (doc.editor.caret(), doc.caret_side);
+                doc.pin = crate::page::Pin::new(&pc0.page, doc.editor.text(), caret, side);
+                shift = shift0 + pin_shift(doc, &pc, pinned, scrolled + shift0);
+            }
             if moved && pinned && doc.scroll_to.is_none() {
                 // A caret moved past the bottom of the view (Enter on the last
                 // line) is scrolled to in this very frame, not the next one,
@@ -1253,6 +1264,7 @@ fn paint_page(
         let at = Pos2::new(origin.x, top);
         paint_display_list(painter, &b.dl, at);
     }
+    crate::page::markers::paint(painter, page, origin);
     let pointer = ui
         .input(|i| i.pointer.hover_pos())
         .filter(|p| clip.contains(*p));
@@ -1439,7 +1451,9 @@ fn handle_pointer(
         return true;
     }
     if pressed && resp.hovered() {
-        if let Some((o, side)) = pc.page.side_at(local) {
+        let rev = doc.editor.revision();
+        doc.press = crate::page::press::Press::at(doc.press, &pc.page, pos, local, rev);
+        if let Some((o, side)) = doc.press.map(|p| p.place()) {
             if command {
                 events.push(ViewEvent::GotoAt(o));
             } else if !shift {
@@ -1755,7 +1769,7 @@ fn key_pressed(
             }
             Key::Home => {
                 if let Some((lo, _)) = page.offset_extent() {
-                    doc.editor.move_caret(lo, shift);
+                    doc.editor.move_caret(page.home(lo, caret), shift);
                     doc.caret_side = Side::After;
                 }
                 doc.want_x = None;
@@ -1861,7 +1875,9 @@ fn key_pressed(
         }
         Key::Backspace | Key::Delete => {
             let fwd = key == Key::Delete;
-            if !fwd && doc.editor.backspace_empty_block() {
+            if (!fwd && doc.editor.backspace_empty_block())
+                || doc.editor.delete_marker(&mut doc.maths, page, fwd)
+            {
                 doc.touched();
                 *cx.completion = None;
                 doc.want_x = None;

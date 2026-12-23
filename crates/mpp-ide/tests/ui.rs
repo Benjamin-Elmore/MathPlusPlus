@@ -63,6 +63,33 @@ fn assert_no_raw(text: &str) {
     }
 }
 
+/// The faint markers drawn on the page (they are not part of its typeset text):
+/// none in Preview, only the caret's own line or maths block in Edit.
+fn shown_marks(h: &Harness<'static, IdeApp>) -> String {
+    let doc = h.state().doc().expect("doc");
+    let page = &doc.page_cache().expect("drawn").page;
+    let (text, caret) = (doc.editor.text(), doc.editor.caret());
+    if !h.state().view_mode.is_edit() {
+        assert!(page.marks.is_empty(), "markers in Preview");
+    }
+    let parsed = mpp_syntax::document::parse_document(text);
+    let lo = text[..caret].rfind('\n').map_or(0, |i| i + 1);
+    let hi = text[caret..].find('\n').map_or(text.len(), |i| caret + i);
+    let (lo, hi) = parsed
+        .blocks
+        .iter()
+        .filter(|b| matches!(b.kind, mpp_syntax::document::BlockKind::DisplayMath(_)))
+        .find(|b| b.span.start <= caret && caret <= b.span.end)
+        .map_or((lo, hi), |b| (b.span.start, b.span.end));
+    for m in &page.marks {
+        assert!(
+            lo <= m.span.start && m.span.end <= hi,
+            "{m:?} is off the caret's line"
+        );
+    }
+    page.marks.iter().map(|m| m.ch).collect()
+}
+
 fn doc_text(h: &Harness<'static, IdeApp>) -> String {
     h.state()
         .doc()
@@ -93,6 +120,7 @@ fn the_welcome_page_shows_no_raw_text() {
         "maths is typeset"
     );
     assert_no_raw(&text);
+    shown_marks(&h);
     assert!(!h.state().show_file_text, "file text is off at start");
 }
 
@@ -183,6 +211,11 @@ fn prose_edits_as_typeset_text() {
     let text = page_text(&mut h);
     assert!(!text.contains('#'), "heading markup is hidden: {text}");
     assert!(!text.contains('*'), "emphasis markup is hidden: {text}");
+    // Edit shows the two stars of the caret's line, Preview nothing.
+    assert_eq!(shown_marks(&h), "**");
+    h.state_mut().view_mode = mpp_ide::page::ViewMode::Preview;
+    h.run_steps(2);
+    assert_eq!(shown_marks(&h), "");
 }
 
 #[test]
