@@ -592,6 +592,7 @@ impl IdeApp {
         s.autosave = self.autosave_mode();
         s.theme = self.theme_choice.to_stored().into();
         s.insert = self.insert.settings.to_stored();
+        s.view = self.view_mode;
         s.copy_latex = self.copy_format == crate::copy::CopyFormat::Latex;
         s.auto_eval = self.eval_settings.auto_eval;
         s.show_steps = self.eval_settings.show_steps;
@@ -638,6 +639,7 @@ impl IdeApp {
         if !s.insert.is_empty() {
             self.insert.settings = crate::insert::InsertSettings::from_stored(&s.insert);
         }
+        self.view_mode = s.view;
         if s.copy_latex {
             self.copy_format = crate::copy::CopyFormat::Latex;
         }

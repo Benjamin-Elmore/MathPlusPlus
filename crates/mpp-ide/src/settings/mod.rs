@@ -78,6 +78,8 @@ pub struct Settings {
     pub theme: String,
     /// The Insert menu's settings and recently used items (`InsertSettings::to_stored`).
     pub insert: String,
+    /// Edit or Preview (the switch at the top right, Ctrl+E).
+    pub view: crate::page::ViewMode,
     /// Copy maths as LaTeX instead of Unicode.
     pub copy_latex: bool,
     /// Grey automatic answers (View → Auto-evaluate).
@@ -109,6 +111,7 @@ impl Default for Settings {
             hints: Default::default(),
             theme: crate::theme::ThemeChoice::default().to_stored().into(),
             insert: String::new(),
+            view: Default::default(),
             copy_latex: false,
             auto_eval: true,
             show_steps: false,

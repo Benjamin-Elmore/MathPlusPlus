@@ -6,7 +6,7 @@
 use egui::{Color32, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use mpp_render::FontId;
 
-use super::{BlockTag, Page};
+use super::{BlockTag, Page, ViewMode};
 use crate::editor::mathline::LineMark;
 use crate::theme::{c32, Palette};
 
@@ -102,7 +102,8 @@ pub fn caret_color(page: &Page, offset: usize, pal: &Palette) -> Color32 {
 }
 
 /// Paints the maths boxes, their markers and the inline chips (under the text).
-/// The box holding the caret gets a thicker, stronger outline.
+/// The box holding the caret gets a thicker, stronger outline. Preview draws
+/// none of them.
 pub fn paint_maths(
     painter: &Painter,
     page: &Page,
@@ -110,7 +111,11 @@ pub fn paint_maths(
     pal: &Palette,
     size: f32,
     caret: Option<usize>,
+    view: ViewMode,
 ) {
+    if !view.is_edit() {
+        return;
+    }
     let clip = painter.clip_rect();
     let off = origin.to_vec2();
     let tint = c32(pal.maths_tint);

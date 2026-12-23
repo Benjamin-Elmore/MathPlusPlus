@@ -8,6 +8,7 @@
 mod basics;
 mod escape;
 mod leave;
+mod modes;
 mod persona;
 mod persona2;
 mod recheck_editing;

@@ -16,6 +16,7 @@ mod mathcache;
 pub mod mode;
 pub mod paper;
 pub mod pin;
+pub mod view_mode;
 
 use egui::{Pos2, Rect, Vec2};
 use mpp_eval::NumberFormat;
@@ -29,6 +30,7 @@ pub use build::{build_page, column_width, note_words, scan_inlines, slider_row_h
 pub use flow::{display_name, glyph_for, text_width};
 pub use paper::{ExtraRefs, PaperInfo};
 pub use pin::Pin;
+pub use view_mode::ViewMode;
 
 /// Which text a caret between two places on the page belongs with: the text
 /// before it (just typed, or reached moving left) or the text after it.
