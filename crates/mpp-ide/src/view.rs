@@ -311,6 +311,9 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                     cx.diag.peek = None;
                 }
             }
+            if cx.active {
+                moved |= std::mem::take(&mut doc.caret_moved);
+            }
             if focused && !cx.insert.menu.open && !cx.diag.menu_open() {
                 moved |= handle_keys(ui, doc, &pc0, cx, &mut events);
             }

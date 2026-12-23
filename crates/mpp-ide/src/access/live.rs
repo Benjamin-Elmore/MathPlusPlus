@@ -7,8 +7,8 @@
 //!   it changes.
 //! - The status bar's path is live and up to date in the frame of the key that
 //!   moved the caret (R14); Ctrl+Alt+W says the mode, the path and the line.
-//! - F6 / Shift+F6 move between the editor, the side panel, the bottom panel
-//!   and the status bar; a panel opened by its shortcut takes the keyboard,
+//! - F6 / Shift+F6 move between the editor, the toolbar, the side panel, the
+//!   bottom panel and the status bar; a panel opened by its shortcut takes the keyboard,
 //!   and Esc in a panel gives it back to the editor (R12).
 //! - A focus ring (3:1 in both modes) around the widget that has the keyboard,
 //!   when it got there by the keyboard (R16).
@@ -39,12 +39,19 @@ pub const ASSERTIVE: &str = "mpp-live-assertive";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Region {
     Editor,
+    Toolbar,
     Side,
     Bottom,
     Status,
 }
 
-const ORDER: [Region; 4] = [Region::Editor, Region::Side, Region::Bottom, Region::Status];
+const ORDER: [Region; 5] = [
+    Region::Editor,
+    Region::Toolbar,
+    Region::Side,
+    Region::Bottom,
+    Region::Status,
+];
 
 /// A live region's text. Saying the same words twice changes a no-break
 /// space at the end, so a screen reader hears them again.
@@ -98,6 +105,8 @@ pub struct AccessState {
     pending: Option<(String, u8)>,
     /// The status bar's path label and the words it drew.
     pub(crate) status_place: Option<(Id, String)>,
+    /// Where the toolbar is, when it is shown.
+    pub(crate) toolbar_rect: Option<Rect>,
     /// Where the status bar is.
     pub(crate) status_rect: Option<Rect>,
     /// Ctrl+Alt+W's words shown on screen for sighted users, and when they
@@ -368,6 +377,7 @@ impl IdeApp {
             if self.land_region(ctx, ORDER[i]) {
                 let name = match ORDER[i] {
                     Region::Editor => "Editor",
+                    Region::Toolbar => "Toolbar",
                     Region::Side => "Side panel",
                     Region::Bottom => "Bottom panel",
                     Region::Status => "Status bar",
@@ -409,6 +419,7 @@ impl IdeApp {
         });
         let pane = pane.or_else(|| match self.region_of(ctx, f) {
             Some(Region::Status) => Some("Status bar"),
+            Some(Region::Toolbar) => Some("Toolbar"),
             Some(Region::Side) => Some("Side panel"),
             Some(Region::Bottom) => Some("Bottom panel"),
             _ => None,
@@ -496,7 +507,7 @@ impl IdeApp {
                 let text_box = egui::TextEdit::load_state(ctx, f).is_some();
                 let in_panel = matches!(
                     self.region_of(ctx, f),
-                    Some(Region::Side | Region::Bottom | Region::Status)
+                    Some(Region::Toolbar | Region::Side | Region::Bottom | Region::Status)
                 );
                 if in_panel && !text_box {
                     ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
@@ -527,6 +538,9 @@ impl IdeApp {
                 };
                 regions.push((kind, r));
             }
+        }
+        if let Some(r) = self.access.toolbar_rect {
+            regions.push((Region::Toolbar, r));
         }
         if let Some(r) = self.access.status_rect {
             regions.push((Region::Status, r));

@@ -57,6 +57,8 @@ pub struct IdeApp {
     pub problems: crate::problems::ProblemsView,
     /// View → Comments: notes shown in the equation view (remembered per user).
     pub show_comments: bool,
+    /// View → Toolbar (remembered per user).
+    pub show_toolbar: bool,
     /// File → Export…
     pub export: crate::export::ExportDialog,
     /// The proof agent panel, Settings → Proof agent and the Lean alignment view.
@@ -96,6 +98,7 @@ impl IdeApp {
             diag: Default::default(),
             problems: Default::default(),
             show_comments: true,
+            show_toolbar: true,
             export: Default::default(),
             proof: Default::default(),
             last_screen: None,
@@ -534,6 +537,7 @@ impl IdeApp {
                 ui.checkbox(&mut self.eval_settings.auto_eval, "Auto-evaluate");
                 ui.checkbox(&mut self.eval_settings.show_steps, "Show steps");
                 ui.checkbox(&mut self.show_comments, "Comments");
+                ui.checkbox(&mut self.show_toolbar, "Toolbar");
                 ui.menu_button("Numbers", |ui| {
                     use mpp_core::display::Style;
                     let style = &mut self.eval_settings.number_format.style;
@@ -578,6 +582,7 @@ impl IdeApp {
         self.hints_in();
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        self.toolbar_ui(ui);
         self.status_ui(ui);
         self.side_ui(ui);
 
@@ -632,7 +637,7 @@ impl IdeApp {
         for d in &self.docs {
             (d.id, &d.path, d.untitled, d.is_dirty()).hash(&mut h);
         }
-        self.active.hash(&mut h);
+        (self.active, self.toolbar_state()).hash(&mut h);
         (self.ws.side_visible, self.ws.side_view).hash(&mut h);
         (self.ws.quick.open, self.ws.pending_close, &self.message).hash(&mut h);
         (self.ws.tiles.focused, self.ws.tiles.maximised).hash(&mut h);

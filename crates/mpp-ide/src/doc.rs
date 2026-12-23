@@ -101,6 +101,9 @@ pub struct Doc {
     pub untitled: u32,
     /// The page takes keyboard focus on its next frame (a file picked in Open files).
     pub take_focus: bool,
+    /// The toolbar or a menu moved the caret: the page's next frame shows it,
+    /// as after a key.
+    pub caret_moved: bool,
     pub editor: Editor,
     saved: String,
     worker: EvalWorker,
@@ -259,6 +262,7 @@ impl Doc {
             path,
             untitled: 0,
             take_focus: false,
+            caret_moved: false,
             editor: Editor::new(text),
             saved: text.to_string(),
             worker: EvalWorker::new(),
@@ -667,6 +671,12 @@ impl Doc {
     /// last evaluation.
     pub fn background(&self) -> Option<&Background> {
         self.background.as_deref()
+    }
+
+    /// The page of the current text at the last page size.
+    pub(crate) fn page_again(&mut self) -> Arc<PageCache> {
+        let (w, s, m) = self.last_layout;
+        self.page(w, s, m)
     }
 
     /// The problems of the current text (laid out at the last page size when

@@ -10,6 +10,7 @@
 pub mod brackets;
 pub mod comment;
 pub mod convert;
+pub mod emphasis;
 mod exits;
 pub mod forms;
 pub mod mathline;
@@ -633,6 +634,16 @@ impl Editor {
     /// Where the current state is in [`Editor::history`].
     pub fn history_position(&self) -> usize {
         self.undo.len()
+    }
+
+    /// True when Ctrl+Z has a step to take back.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// True when Ctrl+Y has a step to put back.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
     }
 
     /// Undoes or redoes until state `index` of [`Editor::history`] is current
