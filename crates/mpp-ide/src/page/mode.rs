@@ -1,4 +1,4 @@
-//! Maths or prose, on the page: every maths block sits in an outlined, tinted
+//! Maths or prose, on the page: every maths block sits in an outlined, grey
 //! box with a ∑ marker in the left margin (a run of maths lines shares one box),
 //! inline `$…$` maths gets a tinted chip, and the caret takes the maths colour
 //! inside maths. Prose stays plain. All colours come from the theme.

@@ -32,7 +32,7 @@ fn is_light(theme: &Theme) -> bool {
 /// The answer colours for a theme.
 pub fn answer_colors(theme: &Theme) -> AnswerColors {
     let (answer, holds) = if is_light(theme) {
-        (Color::rgb(0x0a, 0x6b, 0x5e), Color::rgb(0x1a, 0x7f, 0x37))
+        (Color::rgb(0x0a, 0x6b, 0x5e), Color::rgb(0x18, 0x76, 0x2f))
     } else {
         (Color::rgb(0x6f, 0xd6, 0xc4), Color::rgb(0x56, 0xd3, 0x64))
     };
