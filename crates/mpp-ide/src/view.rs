@@ -1344,12 +1344,14 @@ fn paint_page(
             let maths = page.in_math(doc.editor.caret());
             let color =
                 crate::page::mode::caret_color(page, doc.editor.caret(), &cx.mode.palette());
+            // A little taller than the symbols, so it shows in a small box too.
+            let over = if maths { 2.0 } else { 0.0 };
             painter.line_segment(
                 [
-                    Pos2::new(x, origin.y + s.top),
-                    Pos2::new(x, origin.y + s.bottom),
+                    Pos2::new(x, origin.y + s.top - over),
+                    Pos2::new(x, origin.y + s.bottom + over),
                 ],
-                Stroke::new(if maths { 3.0 } else { 1.8 }, color),
+                Stroke::new(if maths { 2.5 } else { 1.8 }, color),
             );
         }
     }

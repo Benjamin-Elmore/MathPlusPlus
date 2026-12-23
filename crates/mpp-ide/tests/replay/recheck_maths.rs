@@ -97,13 +97,13 @@ fn a_number_with_compound_units_defines() {
 fn a_defined_name_equal_to_a_number_is_a_check() {
     let h = typed(&[
         Type("$$ g = 9.81"),
-        ENTER,
+        Step::Row,
         Type("v = 20"),
-        ENTER,
+        Step::Row,
         Type("theta = pi/6"),
-        ENTER,
+        Step::Row,
         Type("R = v^2 sin(2theta)/g ="),
-        ENTER,
+        Step::Row,
         Type("R = 35.3"),
         Pause,
     ]);

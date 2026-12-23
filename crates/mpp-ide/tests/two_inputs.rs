@@ -153,10 +153,10 @@ fn tab_skips_filled_boxes() {
 }
 
 #[test]
-fn escape_leaves_the_box_then_the_maths() {
+fn tab_leaves_the_box_and_escape_the_maths() {
     let mut h = app_at("$$  $$\n\nnow", 3);
     type_text(&mut h, "x^2");
-    press(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, Modifiers::NONE, Key::Tab);
     type_text(&mut h, "+");
     assert_eq!(text(&h), "$$ x^{2}+ $$\n\nnow");
     press(&mut h, Modifiers::NONE, Key::Escape);
@@ -166,10 +166,10 @@ fn escape_leaves_the_box_then_the_maths() {
 }
 
 #[test]
-fn enter_in_a_box_makes_a_new_maths_line_after_the_structure() {
+fn shift_enter_in_a_box_makes_a_new_maths_line_after_the_structure() {
     let mut h = app_at("$$  $$", 3);
     type_text(&mut h, "x^2");
-    press(&mut h, Modifiers::NONE, Key::Enter);
+    press(&mut h, Modifiers::SHIFT, Key::Enter);
     type_text(&mut h, "y");
     assert_eq!(text(&h), "$$ x^{2} \\\\\ny $$");
     parses(&text(&h));

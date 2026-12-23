@@ -573,6 +573,12 @@ impl Editor {
         if in_fence(&self.text, ls) || display_marks(&self.text[..ls]).len() % 2 == 1 {
             return false;
         }
+        // `\]` alone on the line under a maths block, typed to close it after
+        // Enter had already left it: used up, as the block is closed.
+        if self.text[ls..le].trim() == "\\]" && self.text[..ls].trim_end().ends_with("$$") {
+            self.maths_step(ls..le, "", Some(ls));
+            return true;
+        }
         let Some(open) = self.text[ls..c - 2].rfind("\\[").map(|i| ls + i) else {
             return false;
         };

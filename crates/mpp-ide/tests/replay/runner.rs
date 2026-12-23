@@ -106,6 +106,8 @@ pub enum Step {
     /// Typed one character per frame.
     Type(&'static str),
     Key(Key),
+    /// Shift+Enter: a new row of the maths block the caret is in.
+    Row,
     /// Hands off the keyboard: long enough for the pause before a run, and until
     /// the answers are on screen (or the app stops asking for frames).
     Pause,
@@ -227,6 +229,7 @@ pub fn run(h: &mut H, steps: &[Step], mut check: impl FnMut(&Step, FrameKind, &S
         match (step, ev) {
             (_, Some(ev)) => h.event(ev),
             (Step::Key(k), None) => h.key_press(*k),
+            (Step::Row, None) => h.key_press_modifiers(Modifiers::SHIFT, Key::Enter),
 
             _ => {}
         }
@@ -243,7 +246,7 @@ pub fn run(h: &mut H, steps: &[Step], mut check: impl FnMut(&Step, FrameKind, &S
                     check(step, FrameKind::Input, &Seen::of(h));
                 }
             }
-            Step::Key(_) => {
+            Step::Key(_) | Step::Row => {
                 input(h, step, None, &mut out);
                 check(step, FrameKind::Input, &Seen::of(h));
             }
@@ -375,7 +378,9 @@ impl Watch {
             .copied()
             .collect();
         match &self.above {
-            Some((l, before)) if *l == line && !matches!(step, Step::Key(Key::Enter)) => {
+            Some((l, before))
+                if *l == line && !matches!(step, Step::Key(Key::Enter) | Step::Row) =>
+            {
                 for ((sa, ta), (_, tb)) in before.iter().zip(&above) {
                     assert!(
                         (ta - tb).abs() < 0.5,

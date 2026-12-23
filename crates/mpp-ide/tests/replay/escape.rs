@@ -167,22 +167,34 @@ fn every_template_has_a_way_out_with_every_exit_key() {
         } else {
             typed_outside(&mut h, "+", id, "Right");
         }
-        // Esc: one press leaves the template.
+        // Esc: one press leaves the template and the block around it.
         let mut h = with(t);
         press(&mut h, Modifiers::NONE, Key::Escape);
         typed_outside(&mut h, "+", id, "Esc");
-        // Enter: a new maths line after the structure.
+        // Enter: out of the block, onto a text line; no new row.
         let mut h = with(t);
         let lines = text_of(&h).matches("\\\\").count();
         press(&mut h, Modifiers::NONE, Key::Enter);
-        assert!(!in_template(&h), "{id}: still in the template after Enter");
+        assert_eq!(
+            text_of(&h).matches("\\\\").count(),
+            lines,
+            "{id}: Enter wrote a maths line"
+        );
+        typed_outside(&mut h, "y", id, "Enter");
+        // Shift+Enter: a new maths line after the structure.
+        let mut h = with(t);
+        press(&mut h, Modifiers::SHIFT, Key::Enter);
+        assert!(
+            !in_template(&h),
+            "{id}: still in the template after Shift+Enter"
+        );
         let after = text_of(&h);
         assert_eq!(
             after.matches("\\\\").count(),
             lines + 1,
-            "{id}: Enter did not start a new maths line: {after:?}"
+            "{id}: Shift+Enter did not start a new maths line: {after:?}"
         );
-        typed_outside(&mut h, "y", id, "Enter");
+        typed_outside(&mut h, "y", id, "Shift+Enter");
         // An operator or a Space after a script typed in the first box: `x^2`
         // then `+` puts the `+` after the exponent, still in the box.
         for key in ["+", " "] {

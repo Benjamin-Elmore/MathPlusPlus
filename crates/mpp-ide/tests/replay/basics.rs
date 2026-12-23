@@ -293,11 +293,12 @@ fn escape_leaves_a_template_box() {
     }
     assert!(text_of(&h).contains("\\int"), "{}", text_of(&h));
     press(&mut h, egui::Key::Escape);
-    type_text(&mut h, " = ?");
+    type_text(&mut h, "words");
     let t = text_of(&h);
+    // Out of the template and its block at once (EDITFLOW E3).
     assert!(
-        t.contains("dx = ?"),
-        "typing did not go after the template: {t}"
+        t.ends_with("dx $$\n\nwords"),
+        "typing did not go under the block: {t}"
     );
 }
 
@@ -442,10 +443,10 @@ fn backspace_at_the_start_of_a_block_joins_it_in_one_step() {
 }
 
 #[test]
-fn enter_inside_display_maths_makes_a_new_row() {
+fn shift_enter_inside_display_maths_makes_a_new_row() {
     let mut h = fresh();
     type_text(&mut h, "$$x := 1");
-    plain(&mut h, Key::Enter);
+    key(&mut h, Modifiers::SHIFT, Key::Enter);
     type_text(&mut h, "y := 2$$");
     let t = text_of(&h);
     // `$` on the empty line opened the maths line (U12): the editor wrote the

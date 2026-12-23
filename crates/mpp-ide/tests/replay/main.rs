@@ -6,6 +6,7 @@
 //! (`UPDATE_SNAPSHOTS=1` writes them).
 
 mod basics;
+mod empty;
 mod escape;
 mod leave;
 mod persona;

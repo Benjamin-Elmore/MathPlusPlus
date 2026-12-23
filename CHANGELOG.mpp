@@ -1,6 +1,11 @@
 Title: Math++ changelog
 Author: The Math++ project
 
+## Unreleased
+
+- **Leaving maths.** Enter, Esc or Down leaves a maths block for the line under it, Up leaves it at the top, and a click beside or under the box puts the caret outside. Shift+Enter adds a line to the same equation (Enter did that before).
+- **The caret.** Thicker in maths, and the block it is in has a stronger edge.
+
 ## 0.1.0
 
 First release: a maths language that reads like a paper, with a live editor.

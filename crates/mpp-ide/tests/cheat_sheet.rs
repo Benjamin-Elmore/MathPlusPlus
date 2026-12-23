@@ -157,6 +157,19 @@ fn start_here_header_is_sentence_case_on_one_line_p12() {
     assert!(r.height() < 24.0, "the header is one line: {r:?}");
 }
 
+/// EDITFLOW E10: the keys that leave maths, and the one that adds a line.
+#[test]
+fn the_keys_that_leave_maths_are_on_the_sheet() {
+    let mut h = fresh();
+    f1(&mut h);
+    for keys in ["Enter, Esc or Down", "Shift+Enter"] {
+        assert!(
+            h.query_all_by_label_contains(keys).next().is_some(),
+            "{keys} is not on the sheet"
+        );
+    }
+}
+
 #[test]
 fn the_note_key_ctrl_slash_is_on_the_sheet_p15() {
     let mut h = fresh();
