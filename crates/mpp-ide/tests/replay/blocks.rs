@@ -133,6 +133,15 @@ fn an_answer_the_ide_shows_is_blue_with_its_equals_sign() {
 }
 
 #[test]
+fn an_arrow_in_place_of_the_typed_equals_sign_is_blue() {
+    let src = "$$ f(x) := x^2 $$\n\n$$ \\operatorname{linearisation}_{x=3} f = ? $$";
+    let h = answered(src, 4, ThemeChoice::Light);
+    let s = signs(&h, 1);
+    let blue = Mode::Light.theme().result;
+    assert_eq!(colours(&s, '→'), [blue], "{s:?}");
+}
+
+#[test]
 fn a_kept_answer_is_typed_text() {
     let mut h = answered("$$ 1 + 3 $$", 4, ThemeChoice::Light);
     press(&mut h, Modifiers::COMMAND, Key::Enter);

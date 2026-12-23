@@ -316,17 +316,20 @@ fn result_color(e: &Engine<'_>, r: &LineResult) -> Color {
     }
 }
 
-/// A relation the text does not have, in its result's colour.
+/// A relation the text does not have. Before a ghost result it has that
+/// result's colour, so it never looks typed; on paper it is ink.
 fn shown_rel(e: &mut Engine<'_>, r: &LineResult, op: RelOp, st: Style) -> Atom {
     let saved = e.color;
-    e.color = result_color(e, r);
+    if r.kind == ResultKind::Ghost {
+        e.color = result_color(e, r);
+    }
     let a = e.rel(op, st);
     e.color = saved;
     a
 }
 
 /// The relation before a query's answer: the typed one (`own`) in ink, or the
-/// one the result puts in its place.
+/// one the result puts in its place (see [`shown_rel`]).
 fn query_rel(e: &mut Engine<'_>, r: &LineResult, own: RelOp, st: Style) -> Atom {
     match r.relation {
         Some(op) if op != own => shown_rel(e, r, op, st),
