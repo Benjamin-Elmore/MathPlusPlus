@@ -85,7 +85,11 @@ pub struct Palette {
 
 impl Palette {
     pub const LIGHT: Palette = Palette {
-        theme: Theme::LIGHT,
+        theme: Theme {
+            // What the IDE shows by itself is blue, never like typed text.
+            auto_result: Theme::LIGHT.result,
+            ..Theme::LIGHT
+        },
         panel: Color::rgb(0xf6, 0xf6, 0xf2),
         widget: Color::rgb(0xe9, 0xe9, 0xe5),
         widget_hover: Color::rgb(0xd9, 0xd9, 0xd4),
@@ -112,7 +116,7 @@ impl Palette {
             // Lighter than on paper: they also sit on the grey of a maths box.
             placeholder_outline: Color::rgb(0x7c, 0x7c, 0x7c),
             placeholder_label: Color::rgb(0x9a, 0x9a, 0x9a),
-            auto_result: Color::rgb(0x9a, 0x9a, 0x9a),
+            auto_result: Theme::DARK.result,
             ..Theme::DARK
         },
         panel: Color::rgb(0x22, 0x23, 0x26),

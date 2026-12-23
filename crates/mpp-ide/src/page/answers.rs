@@ -1,7 +1,7 @@
 //! Answers in a fixed slot (U16, U17).
 //!
 //! A maths line that ends in `=` (`1.321321312 + 5 =`) gets its answer by itself, a
-//! definition worked out from other names (`E := 2x + 5`) shows its value in grey, and
+//! definition worked out from other names (`E := 2x + 5`) shows its value in blue, and
 //! `x = 5` shows whether it defined `x` or checked it (✓ / ✗). All of these go in one
 //! slot per line, outside the formula's own layout:
 //!
@@ -39,7 +39,7 @@ pub enum Content {
     Empty,
     /// The answer to a line ending in `=`.
     Answer { latex: String, copy: String },
-    /// A definition's value in grey (`= 15`).
+    /// A definition's value in blue (`= 15`).
     Preview { latex: String, copy: String },
     /// `x = 5` read as a definition, with the value when it was worked out.
     Defined { value: Option<(String, String)> },
@@ -487,9 +487,9 @@ impl Chip {
     }
 }
 
-/// What the hover over a definition's grey `= value` says.
+/// What the hover over a definition's `= value` says.
 pub const DEFINED_HERE: &str =
-    "\\text{defined here: the value in grey after the line is worked out from the lines above}";
+    "\\text{defined here: the value in blue after the line is worked out from the lines above}";
 
 /// The chip of a slot, at most `room` wide.
 fn chip(slot: &Slot, size: f32, theme: Theme, room: f32) -> Option<Chip> {
