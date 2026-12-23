@@ -146,7 +146,7 @@ pub const BUTTONS: &[&[Button]] = &[
         button(
             Icon::Latex(r"\frac{a}{b}"),
             "Fraction",
-            "Insert a fraction",
+            "Add a fraction",
             "Puts in a fraction",
             "/ in maths",
             Action::Insert("frac"),
@@ -154,7 +154,7 @@ pub const BUTTONS: &[&[Button]] = &[
         button(
             Icon::Latex("x^n"),
             "Power",
-            "Insert a power",
+            "Add a power",
             "Puts in a power",
             "^ in maths",
             Action::Insert("pow"),
@@ -162,7 +162,7 @@ pub const BUTTONS: &[&[Button]] = &[
         button(
             Icon::Latex(r"\sqrt{x}"),
             "Root",
-            "Insert a square root",
+            "Add a square root",
             "Puts in a square root",
             "sqrt( in maths",
             Action::Insert("sqrt"),
@@ -170,7 +170,7 @@ pub const BUTTONS: &[&[Button]] = &[
         button(
             Icon::Latex(r"\int"),
             "Integral",
-            "Insert an integral",
+            "Add an integral",
             "Puts in an integral; leave the bounds empty for one without them",
             "int and a space in maths",
             Action::Insert("int.def"),
@@ -178,7 +178,7 @@ pub const BUTTONS: &[&[Button]] = &[
         button(
             Icon::Latex(r"\sum x"),
             "Sum",
-            "Insert a sum",
+            "Add a sum",
             "Puts in a sum",
             "sum( in maths",
             Action::Insert("sum"),
