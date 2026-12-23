@@ -287,3 +287,20 @@ fn blocks_look_right_in_light_and_dark() {
         snapshot(&mut h, name);
     }
 }
+
+/// Preview has no ×: a click where one would be removes nothing.
+#[test]
+fn preview_has_no_cross() {
+    let src = "$$ x := 1 $$\n\nWords.";
+    let mut h = open(src, 5);
+    let at = crosses(&h)[0].center();
+    h.state_mut()
+        .set_view_mode(mpp_ide::page::view_mode::ViewMode::Preview);
+    h.run_steps(2);
+    assert!(
+        h.query_all_by_label(remove::LABEL).next().is_none(),
+        "a screen reader is not offered it either"
+    );
+    click_at(&mut h, at);
+    assert!(text_of(&h).contains("$$ x := 1 $$"), "{:?}", text_of(&h));
+}

@@ -1014,6 +1014,7 @@ impl IdeApp {
         };
         let mut cx = ViewCtx {
             mode,
+            view: self.view_mode,
             size,
             completion: &mut self.completion,
             clip: &mut self.clip,

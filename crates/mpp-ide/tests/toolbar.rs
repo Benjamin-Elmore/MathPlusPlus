@@ -465,3 +465,22 @@ fn the_toolbar_looks_the_same_in_light_and_dark() {
             .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
+
+/// The Edit / Preview switch never lies over the menus in a narrow window.
+#[test]
+fn the_mode_switch_fits_beside_the_menus() {
+    for width in [300.0, 360.0, 420.0, 480.0, 640.0, 1180.0] {
+        let mut h = sized(app_with("Words|"), Vec2::new(width, 700.0));
+        h.run_steps(3);
+        let insert = h.get_by_label("Insert").rect();
+        for label in ["Editing", "Preview"] {
+            for n in h.query_all_by_label(label) {
+                let r = n.rect();
+                assert!(
+                    r.right() <= width + 0.5 && r.left() >= insert.right() - 0.5,
+                    "{label} at {r:?} with Insert at {insert:?} in a {width} window"
+                );
+            }
+        }
+    }
+}

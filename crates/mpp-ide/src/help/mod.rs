@@ -209,6 +209,7 @@ pub const SECTIONS: &[Section] = &[
             ),
             tip("Alt+=", "Starts a maths line", None, None),
             tip("Ctrl+M", "Starts a maths line", None, None),
+            tip("Ctrl+E", "Switches between Editing and Preview", None, None),
             tip(
                 "Enter, Esc or Down (in maths)",
                 "Leaves the maths for the line under it",

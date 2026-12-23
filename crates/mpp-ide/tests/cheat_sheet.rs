@@ -162,7 +162,7 @@ fn start_here_header_is_sentence_case_on_one_line_p12() {
 fn the_keys_that_leave_maths_are_on_the_sheet() {
     let mut h = fresh();
     f1(&mut h);
-    for keys in ["Enter, Esc or Down", "Shift+Enter"] {
+    for keys in ["Enter, Esc or Down", "Shift+Enter", "Ctrl+E"] {
         assert!(
             h.query_all_by_label_contains(keys).next().is_some(),
             "{keys} is not on the sheet"

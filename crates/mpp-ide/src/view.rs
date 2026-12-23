@@ -21,7 +21,7 @@ use crate::diagnostics::ui::{self as dui, DiagUi, FixMenu, MenuOutcome};
 use crate::doc::{Doc, PageCache};
 use crate::editor::symbols::{completions, word_at, Completion};
 use crate::insert::{self, InsertUi};
-use crate::page::{BlockTag, Side};
+use crate::page::{BlockTag, Side, ViewMode};
 use crate::paint::{c32, paint_display_list, paint_text};
 use crate::theme::Mode;
 use crate::typeset;
@@ -59,6 +59,8 @@ pub enum ViewEvent {
 /// What the view needs from the app.
 pub struct ViewCtx<'a> {
     pub mode: Mode,
+    /// Edit or Preview: editing aids are drawn only when `view.is_edit()`.
+    pub view: ViewMode,
     pub size: f32,
     pub completion: &'a mut Option<CompletionState>,
     /// The last copy made inside the app: (what other apps got, the source).
@@ -274,7 +276,8 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                 .map(|l| l.link.target.clone())
                 .filter(|t| *t != crate::page::LinkTarget::Tip);
             let (size, page) = (cx.size, &pc0.page);
-            if crate::page::remove::pointer(ui, &resp, doc, page, origin, size) {
+            if cx.view.is_edit() && crate::page::remove::pointer(ui, &resp, doc, page, origin, size)
+            {
                 // The × of a maths block has the pointer (E6): the caret, and
                 // so the view, stays where it is.
             } else if let Some(line) = step_click {
@@ -299,7 +302,7 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                     open_fix_menu(doc, &pc0, cx, span, r.right_bottom());
                 }
             } else {
-                moved = handle_pointer(ui, &resp, doc, &pc0, origin, &mut events);
+                moved = handle_pointer(ui, &resp, doc, &pc0, origin, cx.view, &mut events);
                 if resp.double_clicked() || resp.triple_clicked() {
                     if let Some(p) = resp.interact_pointer_pos() {
                         let at = p - origin.to_vec2();
@@ -423,6 +426,7 @@ pub fn show(ui: &mut Ui, doc: &mut Doc, cx: &mut ViewCtx<'_>) -> Vec<ViewEvent> 
                 let over_link = over_link
                     || resp.hover_pos().is_some_and(|p| {
                         crate::page::remove::button_at(&pc.page, p - origin.to_vec2(), cx.size)
+                            .filter(|_| cx.view.is_edit())
                             .is_some()
                     });
                 ui.ctx().set_cursor_icon(if over_bulb || over_link {
@@ -1197,8 +1201,12 @@ fn paint_page(
     let page = &pc.page;
     let off = origin.to_vec2();
     let caret = focused.then(|| doc.editor.caret());
-    crate::page::mode::paint_maths(painter, page, origin, &cx.mode.palette(), cx.size, caret);
-    crate::access::annotate(ui, doc, pc, origin, cx.size);
+    let pal = cx.mode.palette();
+    crate::page::mode::paint_maths(painter, page, origin, &pal, cx.size, caret, cx.view);
+    crate::page::view_mode::paint_heading_labels(
+        painter, page, &pc.doc, origin, theme, cx.size, cx.view,
+    );
+    crate::access::annotate(ui, doc, pc, origin, cx.size, cx.view);
     if let Some(span) = doc.highlight {
         if let Some(r) = page.rect_of_span(span) {
             let c = c32(cx.mode.palette().highlight);
@@ -1206,7 +1214,7 @@ fn paint_page(
         }
     }
     // The template box the caret is in is lightly highlighted.
-    if focused {
+    if focused && cx.view.is_edit() {
         let caret = doc.editor.caret();
         let current = doc.editor.session_at(caret).and_then(|s| {
             let b = &s.boxes[s.box_at(caret)?];
@@ -1248,17 +1256,19 @@ fn paint_page(
     let pointer = ui
         .input(|i| i.pointer.hover_pos())
         .filter(|p| clip.contains(*p));
-    crate::page::remove::paint(
-        painter,
-        page,
-        origin,
-        &cx.mode.palette(),
-        cx.size,
-        caret,
-        pointer,
-    );
+    if cx.view.is_edit() {
+        crate::page::remove::paint(
+            painter,
+            page,
+            origin,
+            &cx.mode.palette(),
+            cx.size,
+            caret,
+            pointer,
+        );
+    }
     // In maths, the part holding the caret is boxed, its structure more faintly (U14).
-    if let Some(c) = caret.filter(|&c| page.in_math(c)) {
+    if let Some(c) = caret.filter(|&c| cx.view.is_edit() && page.in_math(c)) {
         let pal = cx.mode.palette();
         crate::page::caret_path::paint_focus(painter, page, &pc.doc, c, origin, &pal);
     }
@@ -1387,6 +1397,7 @@ fn handle_pointer(
     doc: &mut Doc,
     pc: &Arc<PageCache>,
     origin: Pos2,
+    view: ViewMode,
     events: &mut Vec<ViewEvent>,
 ) -> bool {
     let (pressed, shift, command) = ui.input(|i| {
@@ -1400,7 +1411,7 @@ fn handle_pointer(
         return false;
     };
     let local = pos - origin.to_vec2();
-    if pressed && resp.hovered() && !shift {
+    if pressed && resp.hovered() && !shift && view.is_edit() {
         // A click on a ∑ marker flips its line between maths and prose.
         let size = pc.page.blocks.first().map_or(16.0, |b| b.dl.font_size);
         if let Some(band) = crate::page::mode::marker_at(&pc.page, local, size) {

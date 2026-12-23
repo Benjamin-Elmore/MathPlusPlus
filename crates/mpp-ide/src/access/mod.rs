@@ -45,8 +45,15 @@ pub fn take_marker_clicks(ctx: &egui::Context) -> Vec<usize> {
 
 /// Gives every formula that is on screen a screen-reader node: a maths block
 /// over its box, and an inline `$…$` over its chip; and every ∑ marker a
-/// button. `origin` is where the page starts on screen.
-pub fn annotate(ui: &Ui, doc: &Doc, pc: &PageCache, origin: Pos2, size: f32) {
+/// button (Preview has no markers). `origin` is where the page starts on screen.
+pub fn annotate(
+    ui: &Ui,
+    doc: &Doc,
+    pc: &PageCache,
+    origin: Pos2,
+    size: f32,
+    view: crate::page::ViewMode,
+) {
     let page = &pc.page;
     let text = doc.editor.text();
     let clip = ui.clip_rect();
@@ -76,6 +83,9 @@ pub fn annotate(ui: &Ui, doc: &Doc, pc: &PageCache, origin: Pos2, size: f32) {
         if rect.intersects(clip) {
             node(ui, rect, *span, answers::inline_label(doc, pc, *span));
         }
+    }
+    if !view.is_edit() {
+        return;
     }
     annotate_removes(ui, page, off, size);
     for band in crate::page::mode::bands(page, size) {
