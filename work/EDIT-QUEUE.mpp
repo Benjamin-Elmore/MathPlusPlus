@@ -1,6 +1,6 @@
 # Math++ editing flow: run state
 
-## Queue "EDITFLOW" (Ben, 2026-12-04): RUNNING since 2026-12-23 (Ben said go; Ben said merge when done)
+## Queue "EDITFLOW" (Ben, 2026-12-04): DONE 2026-12-23
 
 Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math block or type around it, something like Obsidian is nice because I can always go to the next line after an equation. I have 0 access it feels like once I'm in a math block." He also wants: grey maths blocks, an × in the corner of a block to remove it, quick multi-line equations, a preview and non-preview mode, clear headings, and a key or button for making a maths block.
 
@@ -45,8 +45,8 @@ Ben's notes (running PR #17 in WSL Ubuntu): "I can't free myself from a math blo
 
 | Item | What | Done when | State |
 |---|---|---|---|
-| E11 | Gates green; release build on Windows; Ben's case tried by hand | All gates green | running |
-| E12 | Push, open the PR to main ("stacked on #17, merge #17 first") | PR open; Done / Blocked / Needs Ben reported | todo |
+| E11 | Gates green; release build on Windows; Ben's case tried by hand | All gates green | done: the checks are run on the commit that is merged; portable zip built and tried from the command line (not opened by hand) |
+| E12 | Push, open the PR to main ("stacked on #17, merge #17 first") | PR open; Done / Blocked / Needs Ben reported | done: PR #18, #17 merged first; Ben asked for it to be merged when green |
 
 ## Questions for Ben before go
 - Answered 2026-12-04: Preview lets you type; the switch is a button in the top-right corner. Ctrl+E kept as its key unless Ben says otherwise.

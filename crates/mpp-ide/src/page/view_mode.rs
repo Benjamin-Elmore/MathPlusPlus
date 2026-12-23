@@ -4,7 +4,7 @@
 //! still takes typing. Whatever is drawn only to help editing asks
 //! [`ViewMode::is_edit`] first.
 
-use egui::{Color32, Painter, Pos2, Rect, Ui, Vec2};
+use egui::{Painter, Pos2, Rect, Ui, Vec2};
 use mpp_render::{FontId, Theme};
 use mpp_syntax::document::{BlockKind, Document};
 use serde::{Deserialize, Serialize};
@@ -51,13 +51,10 @@ pub fn switch(ui: &mut Ui, now: ViewMode) -> Option<ViewMode> {
     // In a narrow window one button that says the mode and changes it; with
     // no room for that either, the View menu and Ctrl+E are left.
     let font = egui::TextStyle::Button.resolve(ui.style());
+    let ink = ui.visuals().text_color();
     let width = |m: ViewMode| {
         let text = m.label().to_string();
-        let w = ui.fonts_mut(|f| {
-            f.layout_no_wrap(text, font.clone(), Color32::WHITE)
-                .size()
-                .x
-        });
+        let w = ui.fonts_mut(|f| f.layout_no_wrap(text, font.clone(), ink).size().x);
         w + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
     };
     let room = ui.available_width();
