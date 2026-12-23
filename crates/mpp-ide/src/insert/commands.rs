@@ -40,7 +40,7 @@ const BLOCKS: [BlockCmd; 5] = [
         text: "$$  $$",
         caret: 3,
         latex: "$$ … $$",
-        code: "= or $",
+        code: "= or $, or Ctrl+M",
     },
     BlockCmd {
         id: "block.heading",
@@ -50,7 +50,7 @@ const BLOCKS: [BlockCmd; 5] = [
         text: "# ",
         caret: 2,
         latex: r"\section{…}",
-        code: "# …",
+        code: "# …, or Ctrl+1",
     },
     BlockCmd {
         id: "block.list",
