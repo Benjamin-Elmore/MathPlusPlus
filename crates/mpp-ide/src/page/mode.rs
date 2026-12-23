@@ -25,7 +25,7 @@ pub struct Band {
 }
 
 /// How far the box reaches out of the column on each side, in ems.
-const OUTSET: f32 = 0.35;
+pub(super) const OUTSET: f32 = 0.35;
 
 /// The maths boxes of a page.
 pub fn bands(page: &Page, size: f32) -> Vec<Band> {

@@ -13,6 +13,7 @@ pub mod convert;
 mod exits;
 pub mod forms;
 pub mod mathline;
+mod remove;
 mod rules;
 pub mod select;
 pub mod symbols;

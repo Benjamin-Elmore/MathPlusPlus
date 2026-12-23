@@ -242,6 +242,7 @@ impl Palette {
                 self.maths_caret,
                 self.maths_tint,
             ),
+            ("× under the pointer", t.error, self.widget_hover),
             ("focus box in a maths box", self.focus_box, self.maths_tint),
             (
                 "parent box in a maths box",
